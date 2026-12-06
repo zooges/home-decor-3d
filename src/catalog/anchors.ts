@@ -126,10 +126,12 @@ export const VR_WAYPOINTS: VrWaypoint[] = [
   { id: 'vr-living', label: '客厅横厅', bpX: 5.55, bpZ: 10.55, yaw: 0.72 },
   { id: 'vr-sofa', label: '沙发正视', bpX: 3.05, bpZ: 8.25, yaw: Math.PI / 2 },
   { id: 'vr-dining', label: '沙发后餐区', bpX: 5.12, bpZ: 6.25, yaw: Math.PI },
-  { id: 'vr-kitchen', label: '厨房', bpX: 1.48, bpZ: 1.52, yaw: 0.12 },
+  { id: 'vr-foyer', label: '玄关', bpX: 0.72, bpZ: 2.52, yaw: -1.62 },
+  { id: 'vr-kitchen', label: '厨房', bpX: 1.54, bpZ: 1.76, yaw: 0.22 },
   { id: 'vr-balcony', label: '阳台', bpX: 3.15, bpZ: 10.78, yaw: 1.38 },
   { id: 'vr-master', label: '主卧', bpX: 7.48, bpZ: 11.22, yaw: -0.66 },
-  { id: 'vr-mbath', label: '主卫', bpX: 8.2, bpZ: 6.75, yaw: -1.1 },
+  { id: 'vr-mbath', label: '主卫', bpX: 8.16, bpZ: 6.38, yaw: -2.08 },
+  { id: 'vr-gbath', label: '客卫', bpX: 6.46, bpZ: 3.92, yaw: -0.42 },
   { id: 'vr-bed1', label: '次卧1', bpX: 4.92, bpZ: 2.76, yaw: 2.52 },
   { id: 'vr-bed2', label: '次卧2', bpX: 8.22, bpZ: 2.76, yaw: -2.48 },
 ]
@@ -146,6 +148,12 @@ export const CAMERA_PRESETS: CameraPreset[] = [
     label: '南向大横厅',
     position: [toWorldX(1.38), 1.42, toWorldZ(4.55)],
     target: [toWorldX(3.85), 1.22, toWorldZ(9.25)],
+  },
+  {
+    id: 'kitchen',
+    label: '精装明厨',
+    position: [toWorldX(1.48), 1.42, toWorldZ(2.18)],
+    target: [toWorldX(1.26), 1.06, toWorldZ(0.45)],
   },
   {
     id: 'balcony',

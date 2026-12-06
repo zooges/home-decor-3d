@@ -1034,19 +1034,100 @@ def build_wardrobes_and_staging(is_full: bool, mats, fix_col):
 
 def build_fixtures_and_plinth(is_full: bool, mats, fix_col):
     bm_plinth = bmesh.new()
+    # 厨房全套高精构件
     bm_kit_cab = bmesh.new()
+    bm_kit_handles = bmesh.new()
     bm_kit_stone = bmesh.new()
     bm_kit_chrome = bmesh.new()
+    bm_kit_fridge = bmesh.new()
     bm_kit_dark = bmesh.new()
+    bm_kit_glass = bmesh.new()
     bm_kit_led = bmesh.new()
+    # 玄关通顶悬空鞋柜构件
     bm_entry_cab = bmesh.new()
+    bm_entry_wood = bmesh.new()
+    bm_entry_handles = bmesh.new()
+    bm_entry_led = bmesh.new()
     bm_entry_mat = bmesh.new()
+    # 主卫 + 客卫全套精雕洁具与淋浴间构件
     bm_bath_cab = bmesh.new()
+    bm_bath_handles = bmesh.new()
     bm_bath_stone = bmesh.new()
     bm_bath_ceramic = bmesh.new()
     bm_bath_chrome = bmesh.new()
     bm_bath_glass = bmesh.new()
     bm_bath_mirror = bmesh.new()
+    bm_bath_led = bmesh.new()
+
+    def add_sculpted_basin(bm_cer, bm_chr, cx_bp, cz_bp, top_y, w_x, d_z, orient="z"):
+        """生成真正中空薄边陶瓷洗手台盆（非扁蛋球）+ 镀铬下水器"""
+        rim_t = 0.022
+        h_b = 0.115
+        y0 = top_y
+        y1 = top_y + h_b
+        if orient == "x":
+            w_x, d_z = d_z, w_x
+        x0, x1 = cx_bp - w_x * 0.5, cx_bp + w_x * 0.5
+        z0, z1 = cz_bp - d_z * 0.5, cz_bp + d_z * 0.5
+        # 底板
+        p1, p2 = bp_to_bl(x0, z1, y0), bp_to_bl(x1, z0, y0 + 0.026)
+        add_box_mesh(bm_cer, p1.x, p1.y, y0, p2.x, p2.y, y0 + 0.026, bevel_width=0.008)
+        # 四周薄边池壁（形成真实内凹盆腔）
+        for bx0, bz0, bx1, bz1 in (
+            (x0, z0, x1, z0 + rim_t),
+            (x0, z1 - rim_t, x1, z1),
+            (x0, z0 + rim_t, x0 + rim_t, z1 - rim_t),
+            (x1 - rim_t, z0 + rim_t, x1, z1 - rim_t),
+        ):
+            q1, q2 = bp_to_bl(bx0, bz1, y0 + 0.014), bp_to_bl(bx1, bz0, y1)
+            add_box_mesh(bm_cer, q1.x, q1.y, y0 + 0.014, q2.x, q2.y, y1, bevel_width=0.006)
+        # 镀铬弹跳下水盖
+        dc = bp_to_bl(cx_bp, cz_bp, y0 + 0.028)
+        bmesh.ops.create_cone(bm_chr, cap_ends=True, cap_tris=False, segments=20, radius1=0.024, radius2=0.024, depth=0.008, matrix=Matrix.Translation(dc))
+
+    def add_sculpted_faucet(bm_chr, fx_bp, fz_bp, base_y, dir_x, dir_z, tall=False):
+        """生成精细圆柱台盆龙头（底座 + 阀体 + 斜出水管 + 侧拨手把）"""
+        fc = bp_to_bl(fx_bp, fz_bp, base_y)
+        stem_h = 0.24 if tall else 0.165
+        bmesh.ops.create_cone(bm_chr, cap_ends=True, cap_tris=False, segments=22, radius1=0.022, radius2=0.020, depth=0.022, matrix=Matrix.Translation((fc.x, fc.y, base_y + 0.011)))
+        bmesh.ops.create_cone(bm_chr, cap_ends=True, cap_tris=False, segments=22, radius1=0.016, radius2=0.015, depth=stem_h, matrix=Matrix.Translation((fc.x, fc.y, base_y + stem_h * 0.5)))
+        # 出水嘴（朝盆心方向延伸：dir_x, dir_z 为户型坐标方向，Blender Y = -bpZ）
+        bl_dx, bl_dy = dir_x, -dir_z
+        sp_len = 0.115
+        sp_y = base_y + stem_h - 0.022
+        sx0 = min(fc.x, fc.x + bl_dx * sp_len) - (0.010 if abs(bl_dx) < 0.1 else 0.0)
+        sx1 = max(fc.x, fc.x + bl_dx * sp_len) + (0.010 if abs(bl_dx) < 0.1 else 0.0)
+        sy0 = min(fc.y, fc.y + bl_dy * sp_len) - (0.010 if abs(bl_dy) < 0.1 else 0.0)
+        sy1 = max(fc.y, fc.y + bl_dy * sp_len) + (0.010 if abs(bl_dy) < 0.1 else 0.0)
+        add_box_mesh(bm_chr, sx0, sy0, sp_y - 0.009, sx1, sy1, sp_y + 0.009, bevel_width=0.005)
+        # 起泡器嘴
+        bmesh.ops.create_cone(bm_chr, cap_ends=True, cap_tris=False, segments=16, radius1=0.010, radius2=0.009, depth=0.020, matrix=Matrix.Translation((fc.x + bl_dx * (sp_len - 0.012), fc.y + bl_dy * (sp_len - 0.012), sp_y - 0.014)))
+        # 顶/侧控水细杆拨柄
+        lv_y = base_y + stem_h + 0.008
+        add_box_mesh(bm_chr, fc.x - 0.008, fc.y - 0.008, lv_y - 0.005, fc.x + 0.008 + bl_dx * 0.055, fc.y + 0.008 + bl_dy * 0.055, lv_y + 0.006, bevel_width=0.003)
+
+    def add_smart_toilet(bm_cer, bm_chr, wall_x_bp, cz_bp):
+        """生成一体化无水箱/超薄水箱现代智能马桶（紧贴西墙 wall_x_bp，朝东 +X）"""
+        # 后部一体瓷体背箱（厚 19cm，宽 39cm，高 58cm）
+        t1, t2 = bp_to_bl(wall_x_bp + 0.005, cz_bp + 0.195, 0.0), bp_to_bl(wall_x_bp + 0.20, cz_bp - 0.195, 0.56)
+        add_box_mesh(bm_cer, t1.x, t1.y, 0.0, t2.x, t2.y, 0.56, bevel_width=0.035)
+        # 前伸流线型加长座体底座与内缩裙边
+        bc = bp_to_bl(wall_x_bp + 0.36, cz_bp, 0.0)
+        bmesh.ops.create_cone(
+            bm_cer, cap_ends=True, cap_tris=False, segments=32, radius1=0.145, radius2=0.188, depth=0.39,
+            matrix=Matrix.Translation((bc.x, bc.y, 0.195)) @ Matrix.Diagonal((1.42, 0.96, 1.0, 1.0)),
+        )
+        # 一体式缓降超薄座圈与盖板（略微抬起阶差）
+        bmesh.ops.create_cone(
+            bm_cer, cap_ends=True, cap_tris=False, segments=32, radius1=0.184, radius2=0.178, depth=0.042,
+            matrix=Matrix.Translation((bc.x - 0.01, bc.y, 0.412)) @ Matrix.Diagonal((1.44, 0.98, 1.0, 1.0)),
+        )
+        # 顶部超薄镀铬双档冲水按键面板
+        fb = bp_to_bl(wall_x_bp + 0.105, cz_bp, 0.562)
+        add_box_mesh(bm_chr, fb.x - 0.024, fb.y - 0.045, 0.558, fb.x + 0.024, fb.y + 0.045, 0.570, bevel_width=0.003)
+        # 侧墙极简纸巾架（马桶南侧 38cm）
+        tp = bp_to_bl(wall_x_bp + 0.005, cz_bp + 0.38, 0.68)
+        add_box_mesh(bm_chr, tp.x, tp.y - 0.07, 0.665, tp.x + 0.075, tp.y + 0.07, 0.682, bevel_width=0.003)
 
     # 建筑底座
     p1, p2 = bp_to_bl(-0.14, 2.50, -0.17), bp_to_bl(3.10, -0.14, -0.006)
@@ -1054,113 +1135,441 @@ def build_fixtures_and_plinth(is_full: bool, mats, fix_col):
     p3, p4 = bp_to_bl(-0.14, 11.81, -0.17), bp_to_bl(10.27, 2.23, -0.006)
     add_box_mesh(bm_plinth, p3.x, p3.y, -0.17, p4.x, p4.y, -0.006, bevel_width=0.012)
 
-    # 1. 厨房 L 型精装橱柜（紧贴北外墙 z=0.00 与西外墙 x=0.00）
-    k1, k2 = bp_to_bl(0.01, 0.56, 0.0), bp_to_bl(2.94, 0.01, 0.10)
+    # =========================================================================
+    # 1. 厨房全套高精精装橱柜（2.96 × 1.84m，含防溅岩板、中空水槽、高弯抽拉龙头、
+    #    双灶黑玻燃气灶+铸铁炉架、T型黑玻烟机、嵌入式蒸烤箱、洗碗机、零嵌十字门冰箱与黑框玻璃移门）
+    # =========================================================================
+    # 1A. 内缩黑色防潮踢脚板（北排 + 西排）
+    k1, k2 = bp_to_bl(0.01, 0.55, 0.0), bp_to_bl(2.94, 0.01, 0.10)
     add_box_mesh(bm_kit_dark, k1.x, k1.y, 0.0, k2.x, k2.y, 0.10)
-    k3, k4 = bp_to_bl(0.01, 1.74, 0.0), bp_to_bl(0.56, 0.56, 0.10)
+    k3, k4 = bp_to_bl(0.01, 1.79, 0.0), bp_to_bl(0.50, 0.55, 0.10)
     add_box_mesh(bm_kit_dark, k3.x, k3.y, 0.0, k4.x, k4.y, 0.10)
-    for i in range(4):
-        sx = 0.01 + i * 0.732
-        q1, q2 = bp_to_bl(sx + 0.004, 0.61, 0.10), bp_to_bl(sx + 0.728, 0.01, 0.83)
-        add_box_mesh(bm_kit_cab, q1.x, q1.y, 0.10, q2.x, q2.y, 0.83, bevel_width=0.006)
-    for i in range(2):
-        sz = 0.61 + i * 0.56
-        q1, q2 = bp_to_bl(0.01, sz + 0.556, 0.10), bp_to_bl(0.61, sz + 0.004, 0.83)
-        add_box_mesh(bm_kit_cab, q1.x, q1.y, 0.10, q2.x, q2.y, 0.83, bevel_width=0.006)
-    t1, t2 = bp_to_bl(0.01, 0.63, 0.83), bp_to_bl(2.95, 0.01, 0.865)
-    add_box_mesh(bm_kit_stone, t1.x, t1.y, 0.83, t2.x, t2.y, 0.865, bevel_width=0.005)
-    t3, t4 = bp_to_bl(0.01, 1.76, 0.83), bp_to_bl(0.63, 0.63, 0.865)
-    add_box_mesh(bm_kit_stone, t3.x, t3.y, 0.83, t4.x, t4.y, 0.865, bevel_width=0.005)
-    s1, s2 = bp_to_bl(1.16, 0.52, 0.862), bp_to_bl(1.80, 0.12, 0.874)
-    add_box_mesh(bm_kit_chrome, s1.x, s1.y, 0.862, s2.x, s2.y, 0.874, bevel_width=0.004)
-    faucet_base = bp_to_bl(1.48, 0.08, 0.865)
-    add_box_mesh(bm_kit_chrome, faucet_base.x - 0.014, faucet_base.y - 0.014, 0.865, faucet_base.x + 0.014, faucet_base.y + 0.014, 1.14, bevel_width=0.006)
-    add_box_mesh(bm_kit_chrome, faucet_base.x - 0.012, faucet_base.y - 0.17, 1.11, faucet_base.x + 0.012, faucet_base.y + 0.012, 1.14, bevel_width=0.005)
-    h1, h2 = bp_to_bl(0.10, 1.54, 0.864), bp_to_bl(0.52, 0.92, 0.876)
-    add_box_mesh(bm_kit_dark, h1.x, h1.y, 0.864, h2.x, h2.y, 0.876, bevel_width=0.003)
+
+    # 1B. 北排功能地柜（x=0.01..2.95, z=0.01..0.60, h=0.10..0.835m）
+    # 转角柜 (0.01..0.58)
+    q1, q2 = bp_to_bl(0.01, 0.60, 0.10), bp_to_bl(0.58, 0.01, 0.835)
+    add_box_mesh(bm_kit_cab, q1.x, q1.y, 0.10, q2.x, q2.y, 0.835, bevel_width=0.005)
+    # 精细三层拉篮抽屉组（x=0.585..1.155：上浅餐具抽 + 中碗碟抽 + 下大锅抽 + 横向古铜拉手）
+    for dh0, dh1 in ((0.105, 0.365), (0.373, 0.635), (0.643, 0.830)):
+        d1, d2 = bp_to_bl(0.586, 0.60, dh0), bp_to_bl(1.154, 0.01, dh1)
+        add_box_mesh(bm_kit_cab, d1.x, d1.y, dh0, d2.x, d2.y, dh1, bevel_width=0.005)
+        h1, h2 = bp_to_bl(0.76, 0.614, dh1 - 0.028), bp_to_bl(0.98, 0.600, dh1 - 0.016)
+        add_box_mesh(bm_kit_handles, h1.x, h1.y, dh1 - 0.028, h2.x, h2.y, dh1 - 0.016, bevel_width=0.002)
+    # 水槽下双开门柜（x=1.16..1.82，严格居中对位北窗）
+    for si in range(2):
+        sx0 = 1.162 + si * 0.328
+        sx1 = sx0 + 0.320
+        q1, q2 = bp_to_bl(sx0, 0.60, 0.105), bp_to_bl(sx1, 0.01, 0.830)
+        add_box_mesh(bm_kit_cab, q1.x, q1.y, 0.105, q2.x, q2.y, 0.830, bevel_width=0.005)
+        hx = sx1 - 0.045 if si == 0 else sx0 + 0.045
+        hp = bp_to_bl(hx, 0.608, 0.0)
+        add_box_mesh(bm_kit_handles, hp.x - 0.006, hp.y - 0.007, 0.64, hp.x + 0.006, hp.y + 0.007, 0.80, bevel_width=0.002)
+    # 嵌入式黑玻洗碗机（x=1.828..2.415, h=0.105..0.830m，含顶部不锈钢操控条与隐藏白光数显）
+    dw1, dw2 = bp_to_bl(1.832, 0.602, 0.105), bp_to_bl(2.412, 0.02, 0.830)
+    add_box_mesh(bm_kit_dark, dw1.x, dw1.y, 0.105, dw2.x, dw2.y, 0.830, bevel_width=0.006)
+    dwc1, dwc2 = bp_to_bl(1.842, 0.610, 0.755), bp_to_bl(2.402, 0.598, 0.818)
+    add_box_mesh(bm_kit_chrome, dwc1.x, dwc1.y, 0.755, dwc2.x, dwc2.y, 0.818, bevel_width=0.003)
+    dwh1, dwh2 = bp_to_bl(1.94, 0.628, 0.715), bp_to_bl(2.30, 0.602, 0.733)
+    add_box_mesh(bm_kit_chrome, dwh1.x, dwh1.y, 0.715, dwh2.x, dwh2.y, 0.733, bevel_width=0.003)
+    dwl1, dwl2 = bp_to_bl(2.06, 0.613, 0.778), bp_to_bl(2.18, 0.608, 0.798)
+    add_box_mesh(bm_kit_led, dwl1.x, dwl1.y, 0.778, dwl2.x, dwl2.y, 0.798)
+    # 东端小备餐柜（x=2.42..2.95）
+    q1, q2 = bp_to_bl(2.422, 0.60, 0.105), bp_to_bl(2.948, 0.01, 0.830)
+    add_box_mesh(bm_kit_cab, q1.x, q1.y, 0.105, q2.x, q2.y, 0.830, bevel_width=0.005)
+    hp = bp_to_bl(2.47, 0.608, 0.0)
+    add_box_mesh(bm_kit_handles, hp.x - 0.006, hp.y - 0.007, 0.64, hp.x + 0.006, hp.y + 0.007, 0.80, bevel_width=0.002)
+
+    # 1C. 西排烹饪地柜（x=0.01..0.545，严控 55cm 进深绝不突入 x=0.56 厨房门洞，z=0.60..1.80）
+    # 备菜抽屉 (z=0.605..0.88)
+    q1, q2 = bp_to_bl(0.01, 0.88, 0.105), bp_to_bl(0.545, 0.605, 0.830)
+    add_box_mesh(bm_kit_cab, q1.x, q1.y, 0.105, q2.x, q2.y, 0.830, bevel_width=0.005)
+    # 嵌入式黑玻蒸烤箱（z=0.89..1.49，位于双灶正下方，带拉丝不锈钢管状把手、控制旋钮与数显灯条）
+    ov_f1, ov_f2 = bp_to_bl(0.01, 1.49, 0.105), bp_to_bl(0.535, 0.89, 0.830)
+    add_box_mesh(bm_kit_cab, ov_f1.x, ov_f1.y, 0.105, ov_f2.x, ov_f2.y, 0.830, bevel_width=0.004)
+    ov1, ov2 = bp_to_bl(0.520, 1.475, 0.155), bp_to_bl(0.556, 0.905, 0.775)
+    add_box_mesh(bm_kit_dark, ov1.x, ov1.y, 0.155, ov2.x, ov2.y, 0.775, bevel_width=0.006)
+    # 蒸烤箱视窗亮边 + 顶部管状金属长拉手 + 双旋钮 + 数显
+    ovh1, ovh2 = bp_to_bl(0.556, 1.41, 0.605), bp_to_bl(0.586, 0.97, 0.625)
+    add_box_mesh(bm_kit_chrome, ovh1.x, ovh1.y, 0.605, ovh2.x, ovh2.y, 0.625, bevel_width=0.004)
+    for kz in (1.02, 1.36):
+        kp = bp_to_bl(0.562, kz, 0.720)
+        bmesh.ops.create_cone(bm_kit_chrome, cap_ends=True, cap_tris=False, segments=20, radius1=0.018, radius2=0.016, depth=0.018, matrix=Matrix.Translation(kp) @ Matrix.Rotation(math.pi / 2.0, 4, "Y"))
+    ovl1, ovl2 = bp_to_bl(0.555, 1.24, 0.708), bp_to_bl(0.562, 1.14, 0.734)
+    add_box_mesh(bm_kit_led, ovl1.x, ovl1.y, 0.708, ovl2.x, ovl2.y, 0.734)
+    # 调料拉篮窄柜（z=1.498..1.80）
+    q1, q2 = bp_to_bl(0.01, 1.80, 0.105), bp_to_bl(0.545, 1.498, 0.830)
+    add_box_mesh(bm_kit_cab, q1.x, q1.y, 0.105, q2.x, q2.y, 0.830, bevel_width=0.005)
+    hp = bp_to_bl(0.553, 1.65, 0.0)
+    add_box_mesh(bm_kit_handles, hp.x - 0.006, hp.y - 0.06, 0.76, hp.x + 0.006, hp.y + 0.06, 0.774, bevel_width=0.002)
+
+    # 1D. L型石英石/岩板台面 + 全覆盖防溅岩板背墙（彻底消除灶台与水槽后裸露毛坯腻子感）
+    t1, t2 = bp_to_bl(0.01, 0.62, 0.835), bp_to_bl(2.95, 0.01, 0.870)
+    add_box_mesh(bm_kit_stone, t1.x, t1.y, 0.835, t2.x, t2.y, 0.870, bevel_width=0.005)
+    t3, t4 = bp_to_bl(0.01, 1.815, 0.835), bp_to_bl(0.555, 0.62, 0.870)
+    add_box_mesh(bm_kit_stone, t3.x, t3.y, 0.835, t4.x, t4.y, 0.870, bevel_width=0.005)
+    if is_full:
+        # 北墙防溅岩板（精准避让北窗 x=0.88..2.08, h=0.96..2.28）
+        for bx0, bx1, bh1 in ((0.01, 0.87, 1.58), (0.87, 2.09, 0.95), (2.09, 2.95, 1.58)):
+            bs1, bs2 = bp_to_bl(bx0, 0.024, 0.870), bp_to_bl(bx1, 0.004, bh1)
+            add_box_mesh(bm_kit_stone, bs1.x, bs1.y, 0.870, bs2.x, bs2.y, bh1, bevel_width=0.003)
+        # 西墙整面防溅岩板（z=0.02..1.81, h=0.87..2.36m）
+        ws1, ws2 = bp_to_bl(0.004, 1.81, 0.870), bp_to_bl(0.024, 0.02, 2.36)
+        add_box_mesh(bm_kit_stone, ws1.x, ws1.y, 0.870, ws2.x, ws2.y, 2.36, bevel_width=0.003)
+        # 西墙拉丝挂杆与调料搁架（h=1.24m）
+        rl1, rl2 = bp_to_bl(0.032, 1.66, 1.24), bp_to_bl(0.048, 0.72, 1.258)
+        add_box_mesh(bm_kit_handles, rl1.x, rl1.y, 1.24, rl2.x, rl2.y, 1.258, bevel_width=0.003)
+        for rz in (0.76, 1.18, 1.62):
+            rb1, rb2 = bp_to_bl(0.022, rz + 0.010, 1.240), bp_to_bl(0.046, rz - 0.010, 1.258)
+            add_box_mesh(bm_kit_handles, rb1.x, rb1.y, 1.240, rb2.x, rb2.y, 1.258)
+        shf1, shf2 = bp_to_bl(0.024, 1.62, 1.14), bp_to_bl(0.145, 1.38, 1.158)
+        add_box_mesh(bm_kit_stone, shf1.x, shf1.y, 1.14, shf2.x, shf2.y, 1.158, bevel_width=0.003)
+
+    # 1E. 精雕 3D 台中盆不锈钢大单槽 + 高弯抽拉式鹅颈龙头 + 皂液器
+    # 外圈不锈钢盆沿（四条围边形成真实凹陷大槽）+ 槽底深灰钢板 + 落水滤网圆环
+    for sx0, sz0, sx1, sz1 in (
+        (1.16, 0.12, 1.82, 0.165),
+        (1.16, 0.495, 1.82, 0.54),
+        (1.16, 0.165, 1.205, 0.495),
+        (1.775, 0.165, 1.82, 0.495),
+    ):
+        s1, s2 = bp_to_bl(sx0, sz1, 0.868), bp_to_bl(sx1, sz0, 0.884)
+        add_box_mesh(bm_kit_chrome, s1.x, s1.y, 0.868, s2.x, s2.y, 0.884, bevel_width=0.004)
+    sb1, sb2 = bp_to_bl(1.202, 0.498, 0.866), bp_to_bl(1.778, 0.162, 0.873)
+    add_box_mesh(bm_kit_dark, sb1.x, sb1.y, 0.866, sb2.x, sb2.y, 0.873)
+    drain_c = bp_to_bl(1.49, 0.30, 0.875)
+    bmesh.ops.create_cone(bm_kit_chrome, cap_ends=True, cap_tris=False, segments=24, radius1=0.044, radius2=0.044, depth=0.007, matrix=Matrix.Translation(drain_c))
+    # 多段圆弧高弯鹅颈抽拉龙头（x=1.49, z=0.075）+ 侧拨把 + 嵌入式皂液泵
+    fb = bp_to_bl(1.49, 0.075, 0.870)
+    bmesh.ops.create_cone(bm_kit_chrome, cap_ends=True, cap_tris=False, segments=22, radius1=0.025, radius2=0.021, depth=0.030, matrix=Matrix.Translation((fb.x, fb.y, 0.885)))
+    bmesh.ops.create_cone(bm_kit_chrome, cap_ends=True, cap_tris=False, segments=20, radius1=0.012, radius2=0.012, depth=0.25, matrix=Matrix.Translation((fb.x, fb.y, 1.015)))
+    # 7段圆弧鹅颈弯头（沿 -Y_bl 即 +bpZ 朝水槽中心弯曲）
+    arch_r = 0.095
+    arch_cy = fb.y - arch_r
+    arch_cz = 1.14
+    prev_pt = Vector((fb.x, fb.y, 1.14))
+    for ai in range(1, 9):
+        ang = (ai / 8.0) * math.pi
+        cur_pt = Vector((fb.x, arch_cy + math.cos(ang) * arch_r, arch_cz + math.sin(ang) * arch_r))
+        seg = cur_pt - prev_pt
+        seg_len = seg.length
+        mid = (prev_pt + cur_pt) * 0.5
+        rot_q = Vector((0, 0, 1)).rotation_difference(seg.normalized()).to_matrix().to_4x4()
+        bmesh.ops.create_cone(bm_kit_chrome, cap_ends=True, cap_tris=False, segments=16, radius1=0.0115, radius2=0.0115, depth=seg_len + 0.008, matrix=Matrix.Translation(mid) @ rot_q)
+        prev_pt = cur_pt
+    # 抽拉花洒喷头 + 侧控水杆 + 皂液器
+    bmesh.ops.create_cone(bm_kit_chrome, cap_ends=True, cap_tris=False, segments=18, radius1=0.016, radius2=0.012, depth=0.062, matrix=Matrix.Translation((fb.x, fb.y - 2.0 * arch_r, 1.11)))
+    add_box_mesh(bm_kit_chrome, fb.x + 0.014, fb.y - 0.008, 0.945, fb.x + 0.078, fb.y + 0.008, 0.960, bevel_width=0.003)
+    sp = bp_to_bl(1.64, 0.085, 0.870)
+    bmesh.ops.create_cone(bm_kit_chrome, cap_ends=True, cap_tris=False, segments=16, radius1=0.016, radius2=0.013, depth=0.055, matrix=Matrix.Translation((sp.x, sp.y, 0.898)))
+
+    # 1F. 精雕双灶钢化黑玻燃气灶（铸铁四脚炉架 + 黄铜火盖 + 前置拉丝旋钮）
+    h1, h2 = bp_to_bl(0.075, 1.54, 0.870), bp_to_bl(0.505, 0.86, 0.886)
+    add_box_mesh(bm_kit_dark, h1.x, h1.y, 0.870, h2.x, h2.y, 0.886, bevel_width=0.004)
+    for bz in (1.03, 1.37):
+        bc_p = bp_to_bl(0.275, bz, 0.886)
+        # 外圈盛液盘 + 铜色火盖
+        bmesh.ops.create_cone(bm_kit_dark, cap_ends=True, cap_tris=False, segments=28, radius1=0.105, radius2=0.100, depth=0.010, matrix=Matrix.Translation((bc_p.x, bc_p.y, 0.891)))
+        bmesh.ops.create_cone(bm_kit_handles, cap_ends=True, cap_tris=False, segments=24, radius1=0.052, radius2=0.048, depth=0.018, matrix=Matrix.Translation((bc_p.x, bc_p.y, 0.900)))
+        # 铸铁十字四脚锅支架
+        add_box_mesh(bm_kit_dark, bc_p.x - 0.115, bc_p.y - 0.008, 0.894, bc_p.x + 0.115, bc_p.y + 0.008, 0.916, bevel_width=0.002)
+        add_box_mesh(bm_kit_dark, bc_p.x - 0.008, bc_p.y - 0.115, 0.894, bc_p.x + 0.008, bc_p.y + 0.115, 0.916, bevel_width=0.002)
+        # 灶前圆旋钮
+        kn_p = bp_to_bl(0.465, bz, 0.886)
+        bmesh.ops.create_cone(bm_kit_chrome, cap_ends=True, cap_tris=False, segments=20, radius1=0.018, radius2=0.016, depth=0.022, matrix=Matrix.Translation((kn_p.x, kn_p.y, 0.897)))
+
+    # 1G. 东侧零嵌十字四门钛银冰箱（x=2.34..2.94, z=1.06..1.82，外包定制柜框 + 顶柜齐平 2.64m）
     fridge_h = 1.92 if is_full else 1.32
-    fr1, fr2 = bp_to_bl(2.30, 1.74, 0.0), bp_to_bl(2.94, 1.06, fridge_h)
-    add_box_mesh(bm_kit_stone, fr1.x, fr1.y, 0.0, fr2.x, fr2.y, fridge_h, bevel_width=0.012)
+    # 冰箱主箱体略微内缩，前贴 4 扇圆角钛银独立门板 + 竖向暗拉手槽 + 温控 LED 屏
+    fb1, fb2 = bp_to_bl(2.38, 1.80, 0.02), bp_to_bl(2.94, 1.08, fridge_h)
+    add_box_mesh(bm_kit_dark, fb1.x, fb1.y, 0.02, fb2.x, fb2.y, fridge_h)
+    # 上左/上右冷藏门（h=0.88..fridge_h）+ 下左/下右冷冻门（h=0.03..0.86）
+    f_rows = [(0.03, 0.86), (0.88, fridge_h)] if is_full else [(0.03, 0.65), (0.67, fridge_h)]
+    for fh0, fh1 in f_rows:
+        for fz0, fz1 in ((1.085, 1.434), (1.446, 1.795)):
+            fd1, fd2 = bp_to_bl(2.34, fz1, fh0), bp_to_bl(2.385, fz0, fh1)
+            add_box_mesh(bm_kit_fridge, fd1.x, fd1.y, fh0, fd2.x, fd2.y, fh1, bevel_width=0.006)
     if is_full:
-        for sx0, sx1 in ((0.01, 0.84), (2.12, 2.95)):
-            u1, u2 = bp_to_bl(sx0, 0.38, 1.56), bp_to_bl(sx1, 0.01, 2.34)
-            add_box_mesh(bm_kit_cab, u1.x, u1.y, 1.56, u2.x, u2.y, 2.34, bevel_width=0.006)
-        rh1, rh2 = bp_to_bl(0.01, 1.56, 1.52), bp_to_bl(0.48, 0.86, 1.72)
-        add_box_mesh(bm_kit_dark, rh1.x, rh1.y, 1.52, rh2.x, rh2.y, 1.72, bevel_width=0.008)
-        rh3, rh4 = bp_to_bl(0.01, 1.38, 1.72), bp_to_bl(0.28, 1.04, 2.80)
-        add_box_mesh(bm_kit_dark, rh3.x, rh3.y, 1.72, rh4.x, rh4.y, 2.80, bevel_width=0.005)
-        for sx0, sx1 in ((0.06, 0.80), (2.16, 2.90)):
-            kl1, kl2 = bp_to_bl(sx0, 0.20, 1.545), bp_to_bl(sx1, 0.16, 1.56)
-            add_box_mesh(bm_kit_led, kl1.x, kl1.y, 1.545, kl2.x, kl2.y, 1.56)
+        # 冰箱右门竖向隐藏温控屏
+        fl1, fl2 = bp_to_bl(2.334, 1.56, 1.34), bp_to_bl(2.342, 1.50, 1.48)
+        add_box_mesh(bm_kit_led, fl1.x, fl1.y, 1.34, fl2.x, fl2.y, 1.48)
+        # 冰箱外包侧板与顶柜（与吊柜齐平至 2.64m）
+        for fsz0, fsz1 in ((1.045, 1.075), (1.805, 1.835)):
+            fp1, fp2 = bp_to_bl(2.33, fsz1, 0.0), bp_to_bl(2.95, fsz0, 2.64)
+            add_box_mesh(bm_kit_cab, fp1.x, fp1.y, 0.0, fp2.x, fp2.y, 2.64, bevel_width=0.004)
+        for fi in range(2):
+            fz0 = 1.080 + fi * 0.362
+            fz1 = fz0 + 0.354
+            fu1, fu2 = bp_to_bl(2.34, fz1, 1.95), bp_to_bl(2.95, fz0, 2.64)
+            add_box_mesh(bm_kit_cab, fu1.x, fu1.y, 1.95, fu2.x, fu2.y, 2.64, bevel_width=0.005)
+            fhz = fz1 - 0.035 if fi == 0 else fz0 + 0.035
+            fhp = bp_to_bl(2.332, fhz, 0.0)
+            add_box_mesh(bm_kit_handles, fhp.x - 0.006, fhp.y - 0.006, 2.00, fhp.x + 0.006, fhp.y + 0.006, 2.18, bevel_width=0.002)
 
-    # 2. 玄关悬浮鞋柜 + 进门地垫（独立元素）
-    e1, e2 = bp_to_bl(2.50, 3.12, 0.16), bp_to_bl(2.90, 2.08, 1.06)
-    add_box_mesh(bm_entry_cab, e1.x, e1.y, 0.16, e2.x, e2.y, 1.06, bevel_width=0.008)
-    m1, m2 = bp_to_bl(0.05, 2.90, 0.0), bp_to_bl(0.75, 2.02, 0.012)
-    add_box_mesh(bm_entry_mat, m1.x, m1.y, 0.0, m2.x, m2.y, 0.012, bevel_width=0.004)
-
-    # 3. 双卫洁具与浴室柜（客卫 3.0㎡ + 主卫 5.2㎡，独立元素）
-    gv1, gv2 = bp_to_bl(6.80, 3.55, 0.24), bp_to_bl(7.29, 2.74, 0.80)
-    add_box_mesh(bm_bath_cab, gv1.x, gv1.y, 0.24, gv2.x, gv2.y, 0.80, bevel_width=0.008)
-    gb_c = bp_to_bl(7.04, 3.14, 0.84)
-    bmesh.ops.create_icosphere(bm_bath_ceramic, subdivisions=2, radius=0.19, matrix=Matrix.Translation(gb_c) @ Matrix.Diagonal((1.0, 1.2, 0.38, 1.0)))
+    # 1H. 多门高吊柜（h=1.58..2.64m + 顶封板 2.64..2.88m）+ T型黑玻油烟机 + 极窄黑框玻璃推拉门
     if is_full:
-        gm1, gm2 = bp_to_bl(7.29, 3.48, 1.08), bp_to_bl(7.31, 2.80, 1.88)
-        add_box_mesh(bm_bath_mirror, gm1.x, gm1.y, 1.08, gm2.x, gm2.y, 1.88, bevel_width=0.004)
-    gt_base = bp_to_bl(6.14, 3.56, 0.0)
-    add_box_mesh(bm_bath_ceramic, gt_base.x - 0.22, gt_base.y - 0.19, 0.0, gt_base.x - 0.02, gt_base.y + 0.19, 0.74, bevel_width=0.025)
-    bmesh.ops.create_cone(
-        bm_bath_ceramic, cap_ends=True, cap_tris=False, segments=24, radius1=0.14, radius2=0.19, depth=0.41,
-        matrix=Matrix.Translation((gt_base.x + 0.10, gt_base.y, 0.205)) @ Matrix.Diagonal((1.22, 0.95, 1.0, 1.0)),
-    )
+        for run_x0, run_x1 in ((0.01, 0.84), (2.12, 2.95)):
+            dw_u = (run_x1 - run_x0) * 0.5
+            for ui in range(2):
+                ux0 = run_x0 + ui * dw_u + 0.004
+                ux1 = run_x0 + (ui + 1) * dw_u - 0.004
+                u1, u2 = bp_to_bl(ux0, 0.37, 1.58), bp_to_bl(ux1, 0.01, 2.64)
+                add_box_mesh(bm_kit_cab, u1.x, u1.y, 1.58, u2.x, u2.y, 2.64, bevel_width=0.005)
+                # 底部隐藏拉手槽装饰条
+                uhx = ux1 - 0.04 if ui == 0 else ux0 + 0.04
+                uhp = bp_to_bl(uhx, 0.378, 0.0)
+                add_box_mesh(bm_kit_handles, uhp.x - 0.005, uhp.y - 0.006, 1.62, uhp.x + 0.005, uhp.y + 0.006, 1.80, bevel_width=0.002)
+            # 顶部石膏/柜体封板消除顶面灰尘黑缝
+            tf1, tf2 = bp_to_bl(run_x0, 0.34, 2.64), bp_to_bl(run_x1, 0.01, 2.88)
+            add_box_mesh(bm_kit_cab, tf1.x, tf1.y, 2.64, tf2.x, tf2.y, 2.88)
+            # 吊柜底面 3000K 暖光操作台灯带
+            kl1, kl2 = bp_to_bl(run_x0 + 0.05, 0.24, 1.566), bp_to_bl(run_x1 - 0.05, 0.20, 1.580)
+            add_box_mesh(bm_kit_led, kl1.x, kl1.y, 1.566, kl2.x, kl2.y, 1.580)
 
-    mv1, mv2 = bp_to_bl(8.30, 7.50, 0.24), bp_to_bl(9.66, 6.98, 0.80)
-    add_box_mesh(bm_bath_cab, mv1.x, mv1.y, 0.24, mv2.x, mv2.y, 0.80, bevel_width=0.008)
-    mt1, mt2 = bp_to_bl(8.29, 7.51, 0.80), bp_to_bl(9.67, 6.97, 0.835)
-    add_box_mesh(bm_bath_stone, mt1.x, mt1.y, 0.80, mt2.x, mt2.y, 0.835, bevel_width=0.005)
-    for bx in (8.66, 9.30):
-        bc = bp_to_bl(bx, 7.24, 0.87)
-        bmesh.ops.create_icosphere(bm_bath_ceramic, subdivisions=2, radius=0.19, matrix=Matrix.Translation(bc) @ Matrix.Diagonal((1.2, 0.95, 0.36, 1.0)))
-        fc = bp_to_bl(bx, 7.42, 0.92)
-        add_box_mesh(bm_bath_chrome, fc.x - 0.012, fc.y - 0.012, 0.835, fc.x + 0.012, fc.y + 0.012, 0.99, bevel_width=0.004)
+        # 现代极简 T 型黑玻吸油烟机（底座集烟腔 + 不锈钢油网 + 触控发光条 + 烟道立罩 + 照明灯带）
+        rh1, rh2 = bp_to_bl(0.01, 1.58, 1.55), bp_to_bl(0.47, 0.82, 1.69)
+        add_box_mesh(bm_kit_dark, rh1.x, rh1.y, 1.55, rh2.x, rh2.y, 1.69, bevel_width=0.006)
+        # 烟机前缘黑玻斜挡板与触控亮条
+        rf1, rf2 = bp_to_bl(0.455, 1.58, 1.55), bp_to_bl(0.482, 0.82, 1.69)
+        add_box_mesh(bm_kit_dark, rf1.x, rf1.y, 1.55, rf2.x, rf2.y, 1.69, bevel_width=0.004)
+        rl_t1, rl_t2 = bp_to_bl(0.478, 1.32, 1.605), bp_to_bl(0.486, 1.08, 1.630)
+        add_box_mesh(bm_kit_led, rl_t1.x, rl_t1.y, 1.605, rl_t2.x, rl_t2.y, 1.630)
+        # 烟机底部双片不锈钢滤网与暖光灶台照明灯
+        rg1, rg2 = bp_to_bl(0.10, 1.50, 1.542), bp_to_bl(0.40, 0.90, 1.552)
+        add_box_mesh(bm_kit_chrome, rg1.x, rg1.y, 1.542, rg2.x, rg2.y, 1.552, bevel_width=0.002)
+        rhl1, rhl2 = bp_to_bl(0.06, 1.46, 1.540), bp_to_bl(0.09, 0.94, 1.552)
+        add_box_mesh(bm_kit_led, rhl1.x, rhl1.y, 1.540, rhl2.x, rhl2.y, 1.552)
+        # 上部烟管围罩直通天花
+        rh3, rh4 = bp_to_bl(0.01, 1.39, 1.69), bp_to_bl(0.30, 1.01, 2.88)
+        add_box_mesh(bm_kit_dark, rh3.x, rh3.y, 1.69, rh4.x, rh4.y, 2.88, bevel_width=0.005)
+
+        # 厨房南口极窄黑框双联动玻璃移门（x=0.56..2.16, z=1.89，两扇向两侧半开，中央留 78cm 净通行口）
+        tr1, tr2 = bp_to_bl(0.56, 1.925, 2.18), bp_to_bl(2.16, 1.855, 2.22)
+        add_box_mesh(bm_kit_dark, tr1.x, tr1.y, 2.18, tr2.x, tr2.y, 2.22, bevel_width=0.002)
+        for lx0, lx1, lz_c, h_side in ((0.57, 0.97, 1.878, "right"), (1.75, 2.15, 1.902, "left")):
+            fw = 0.026
+            for fx0, fx1, fh0, fh1 in (
+                (lx0, lx0 + fw, 0.01, 2.18),
+                (lx1 - fw, lx1, 0.01, 2.18),
+                (lx0, lx1, 0.01, 0.045),
+                (lx0, lx1, 2.15, 2.18),
+                (lx0, lx1, 1.06, 1.082),
+            ):
+                p1, p2 = bp_to_bl(fx0, lz_c + 0.012, fh0), bp_to_bl(fx1, lz_c - 0.012, fh1)
+                add_box_mesh(bm_kit_dark, p1.x, p1.y, fh0, p2.x, p2.y, fh1, bevel_width=0.002)
+            # 极简竖拉手
+            hx = lx1 - 0.036 if h_side == "right" else lx0 + 0.036
+            hp1, hp2 = bp_to_bl(hx - 0.006, lz_c + 0.024, 0.94), bp_to_bl(hx + 0.006, lz_c - 0.024, 1.24)
+            add_box_mesh(bm_kit_handles, hp1.x, hp1.y, 0.94, hp2.x, hp2.y, 1.24, bevel_width=0.002)
+            # 玻璃门芯
+            gp1, gp2 = bp_to_bl(lx0 + fw, lz_c + 0.004, 0.045), bp_to_bl(lx1 - fw, lz_c - 0.004, 2.15)
+            add_box_mesh(bm_kit_glass, gp1.x, gp1.y, 0.045, gp2.x, gp2.y, 2.15)
+
+    # =========================================================================
+    # 2. 入户玄关通顶悬空收纳鞋柜（紧贴东墙 x=2.91，零缝隙，含底部换鞋槽灯带、
+    #    中空原木端景壁龛与隐藏灯带、上下各 4 门通顶收纳 + 入户门智能指纹锁）
+    # =========================================================================
+    ec_h = 2.74 if is_full else 1.32
+    # 局部 5cm 补齐板封严 z=2.04..2.37 处外墙与内墙台阶缝
+    ef1, ef2 = bp_to_bl(2.90, 2.37, 0.18), bp_to_bl(2.96, 2.04, ec_h)
+    add_box_mesh(bm_entry_cab, ef1.x, ef1.y, 0.18, ef2.x, ef2.y, ec_h)
+    # 4 扇下部悬空鞋柜门（h=0.18..0.94m, z=2.04..3.48）
+    for ei in range(4):
+        ez0 = 2.045 + ei * 0.358
+        ez1 = ez0 + 0.350
+        e1, e2 = bp_to_bl(2.51, ez1, 0.18), bp_to_bl(2.905, ez0, 0.94)
+        add_box_mesh(bm_entry_cab, e1.x, e1.y, 0.18, e2.x, e2.y, 0.94, bevel_width=0.005)
+        ehz = ez1 - 0.036 if ei % 2 == 0 else ez0 + 0.036
+        ehp = bp_to_bl(2.502, ehz, 0.0)
+        add_box_mesh(bm_entry_handles, ehp.x - 0.006, ehp.y - 0.006, 0.72, ehp.x + 0.006, ehp.y + 0.006, 0.90, bevel_width=0.002)
+    # 底部悬空换鞋槽 3000K 感应暖光灯带
+    el1, el2 = bp_to_bl(2.60, 3.42, 0.172), bp_to_bl(2.64, 2.10, 0.182)
+    add_box_mesh(bm_entry_led, el1.x, el1.y, 0.172, el2.x, el2.y, 0.182)
+    # 中空原木壁龛端景台面、背板与小托盘（h=0.94..1.42m）
+    ew1, ew2 = bp_to_bl(2.505, 3.48, 0.94), bp_to_bl(2.905, 2.04, 0.972)
+    add_box_mesh(bm_entry_wood, ew1.x, ew1.y, 0.94, ew2.x, ew2.y, 0.972, bevel_width=0.004)
+    if is_full:
+        ewb1, ewb2 = bp_to_bl(2.86, 3.47, 0.972), bp_to_bl(2.905, 2.05, 1.42)
+        add_box_mesh(bm_entry_wood, ewb1.x, ewb1.y, 0.972, ewb2.x, ewb2.y, 1.42)
+        for esz0, esz1 in ((2.04, 2.07), (3.45, 3.48)):
+            es1, es2 = bp_to_bl(2.51, esz1, 0.94), bp_to_bl(2.905, esz0, 1.42)
+            add_box_mesh(bm_entry_cab, es1.x, es1.y, 0.94, es2.x, es2.y, 1.42, bevel_width=0.004)
+        # 壁龛顶暖光洗墙灯带
+        el3, el4 = bp_to_bl(2.74, 3.42, 1.406), bp_to_bl(2.78, 2.10, 1.418)
+        add_box_mesh(bm_entry_led, el3.x, el3.y, 1.406, el4.x, el4.y, 1.418)
+        # 壁龛钥匙托盘与装饰摆件
+        tr_c = bp_to_bl(2.68, 2.76, 0.972)
+        bmesh.ops.create_cone(bm_entry_handles, cap_ends=True, cap_tris=False, segments=24, radius1=0.095, radius2=0.105, depth=0.022, matrix=Matrix.Translation((tr_c.x, tr_c.y, 0.983)))
+        # 上部 4 扇通顶储物门（h=1.42..2.74m）
+        for ei in range(4):
+            ez0 = 2.045 + ei * 0.358
+            ez1 = ez0 + 0.350
+            e1, e2 = bp_to_bl(2.51, ez1, 1.42), bp_to_bl(2.905, ez0, ec_h)
+            add_box_mesh(bm_entry_cab, e1.x, e1.y, 1.42, e2.x, e2.y, ec_h, bevel_width=0.005)
+            ehz = ez1 - 0.036 if ei % 2 == 0 else ez0 + 0.036
+            ehp = bp_to_bl(2.502, ehz, 0.0)
+            add_box_mesh(bm_entry_handles, ehp.x - 0.006, ehp.y - 0.006, 1.48, ehp.x + 0.006, ehp.y + 0.006, 1.72, bevel_width=0.002)
+    # 入户装甲门内侧智能指纹锁面板（x=0.00, z=2.84, h=1.00..1.34m）+ 纹理地垫
+    lk1, lk2 = bp_to_bl(0.015, 2.86, 0.98), bp_to_bl(0.048, 2.79, 1.32)
+    add_box_mesh(bm_entry_handles, lk1.x, lk1.y, 0.98, lk2.x, lk2.y, 1.32, bevel_width=0.005)
+    m1, m2 = bp_to_bl(0.03, 2.92, 0.0), bp_to_bl(0.76, 2.00, 0.014)
+    add_box_mesh(bm_entry_mat, m1.x, m1.y, 0.0, m2.x, m2.y, 0.014, bevel_width=0.005)
+
+    # =========================================================================
+    # 3. 客卫（1.45×1.90m）与主卫（2.28×2.13m）酒店级精装洁具、背光智能镜与淋浴房
+    #    所有构件 100% 紧贴无缩水内墙（零悬空缝隙）
+    # =========================================================================
+    # 3A. 客卫（东墙 x=7.33，西墙 x=5.88，北墙 z=2.37，南墙 z=4.27）
+    # 东墙悬空双门浴室柜（错位靠北 z=2.58..3.42, x=6.86..7.325，留足与马桶间人体通道）
+    for gi in range(2):
+        gz0 = 2.584 + gi * 0.418
+        gz1 = gz0 + 0.410
+        gv1, gv2 = bp_to_bl(6.86, gz1, 0.28), bp_to_bl(7.325, gz0, 0.80)
+        add_box_mesh(bm_bath_cab, gv1.x, gv1.y, 0.28, gv2.x, gv2.y, 0.80, bevel_width=0.006)
+        ghz = gz1 - 0.04 if gi == 0 else gz0 + 0.04
+        ghp = bp_to_bl(6.852, ghz, 0.0)
+        add_box_mesh(bm_bath_handles, ghp.x - 0.005, ghp.y - 0.006, 0.64, ghp.x + 0.005, ghp.y + 0.006, 0.77, bevel_width=0.002)
+    # 客卫底槽悬浮暖光灯带 + 洞石台面与挡水沿
+    gl1, gl2 = bp_to_bl(6.98, 3.38, 0.268), bp_to_bl(7.02, 2.62, 0.280)
+    add_box_mesh(bm_bath_led, gl1.x, gl1.y, 0.268, gl2.x, gl2.y, 0.280)
+    gtp1, gtp2 = bp_to_bl(6.845, 3.43, 0.80), bp_to_bl(7.33, 2.57, 0.835)
+    add_box_mesh(bm_bath_stone, gtp1.x, gtp1.y, 0.80, gtp2.x, gtp2.y, 0.835, bevel_width=0.005)
+    gbs1, gbs2 = bp_to_bl(7.31, 3.43, 0.835), bp_to_bl(7.33, 2.57, 0.90)
+    add_box_mesh(bm_bath_stone, gbs1.x, gbs1.y, 0.835, gbs2.x, gbs2.y, 0.90, bevel_width=0.003)
+    # 客卫中空薄边陶瓷台盆 + 精细龙头
+    add_sculpted_basin(bm_bath_ceramic, bm_bath_chrome, 7.06, 3.00, 0.835, 0.50, 0.36, orient="x")
+    add_sculpted_faucet(bm_bath_chrome, 7.26, 3.00, 0.835, -1.0, 0.0, tall=False)
+    if is_full:
+        # 客卫极窄黑框智能 LED 背光长镜（紧贴东墙 x=7.33）
+        gmf1, gmf2 = bp_to_bl(7.302, 3.38, 1.08), bp_to_bl(7.326, 2.62, 1.86)
+        add_box_mesh(bm_bath_handles, gmf1.x, gmf1.y, 1.08, gmf2.x, gmf2.y, 1.86, bevel_width=0.004)
+        gm1, gm2 = bp_to_bl(7.296, 3.365, 1.095), bp_to_bl(7.306, 2.635, 1.845)
+        add_box_mesh(bm_bath_mirror, gm1.x, gm1.y, 1.095, gm2.x, gm2.y, 1.845, bevel_width=0.002)
+        gml1, gml2 = bp_to_bl(7.320, 3.39, 1.072), bp_to_bl(7.330, 2.61, 1.868)
+        add_box_mesh(bm_bath_led, gml1.x, gml1.y, 1.072, gml2.x, gml2.y, 1.868)
+        # 客卫西墙哑光黑毛巾杆
+        tw1, tw2 = bp_to_bl(5.93, 3.16, 1.18), bp_to_bl(5.948, 2.68, 1.198)
+        add_box_mesh(bm_bath_handles, tw1.x, tw1.y, 1.18, tw2.x, tw2.y, 1.198, bevel_width=0.003)
+        for tz in (2.72, 3.12):
+            tb1, tb2 = bp_to_bl(5.882, tz + 0.012, 1.178), bp_to_bl(5.94, tz - 0.012, 1.20)
+            add_box_mesh(bm_bath_handles, tb1.x, tb1.y, 1.178, tb2.x, tb2.y, 1.20)
+    # 客卫西墙一体化智能马桶（错位靠南 z=3.70，紧贴西墙 x=5.88）
+    add_smart_toilet(bm_bath_ceramic, bm_bath_chrome, 5.88, 3.70)
+
+    # 3B. 主卫（西墙 x=7.85，东墙 x=10.13，北墙 z=5.43，南墙 z=7.56）
+    # 南墙 1.48m 双台盆悬浮四抽浴室柜（x=8.44..9.92, z=7.04..7.555，紧贴南墙 z=7.56 且避让西侧房门开启）
+    for mi in range(2):
+        mx0 = 8.444 + mi * 0.738
+        mx1 = mx0 + 0.730
+        for mh0, mh1 in ((0.28, 0.535), (0.545, 0.80)):
+            mv1, mv2 = bp_to_bl(mx0, 7.555, mh0), bp_to_bl(mx1, 7.04, mh1)
+            add_box_mesh(bm_bath_cab, mv1.x, mv1.y, mh0, mv2.x, mv2.y, mh1, bevel_width=0.006)
+            mh_x0, mh_x1 = (mx0 + mx1) * 0.5 - 0.14, (mx0 + mx1) * 0.5 + 0.14
+            mhp1, mhp2 = bp_to_bl(mh_x0, 7.040, mh1 - 0.032), bp_to_bl(mh_x1, 7.026, mh1 - 0.018)
+            add_box_mesh(bm_bath_handles, mhp1.x, mhp1.y, mh1 - 0.032, mhp2.x, mhp2.y, mh1 - 0.018, bevel_width=0.002)
+    # 主卫柜底悬浮暖光灯带 + 洞石台面与防溅背板
+    ml1, ml2 = bp_to_bl(8.50, 7.36, 0.266), bp_to_bl(9.86, 7.32, 0.280)
+    add_box_mesh(bm_bath_led, ml1.x, ml1.y, 0.266, ml2.x, ml2.y, 0.280)
+    mt1, mt2 = bp_to_bl(8.43, 7.56, 0.80), bp_to_bl(9.93, 7.025, 0.838)
+    add_box_mesh(bm_bath_stone, mt1.x, mt1.y, 0.80, mt2.x, mt2.y, 0.838, bevel_width=0.005)
+    mbs1, mbs2 = bp_to_bl(8.43, 7.56, 0.838), bp_to_bl(9.93, 7.54, 0.905)
+    add_box_mesh(bm_bath_stone, mbs1.x, mbs1.y, 0.838, mbs2.x, mbs2.y, 0.905, bevel_width=0.003)
+    # 主卫双中空薄边台盆 + 双精细冷热龙头 + 双智能 LED 背光圆镜
+    for bx in (8.81, 9.55):
+        add_sculpted_basin(bm_bath_ceramic, bm_bath_chrome, bx, 7.26, 0.838, 0.52, 0.36, orient="z")
+        add_sculpted_faucet(bm_bath_chrome, bx, 7.47, 0.838, 0.0, -1.0, tall=False)
         if is_full:
-            mc = bp_to_bl(bx, 7.51, 1.44)
-            bmesh.ops.create_cone(
-                bm_bath_mirror, cap_ends=True, cap_tris=False, segments=32, radius1=0.27, radius2=0.27, depth=0.018,
-                matrix=Matrix.Translation(mc) @ Matrix.Rotation(math.pi / 2.0, 4, "X"),
-            )
-    mt_base = bp_to_bl(8.14, 6.02, 0.0)
-    add_box_mesh(bm_bath_ceramic, mt_base.x - 0.22, mt_base.y - 0.19, 0.0, mt_base.x - 0.02, mt_base.y + 0.19, 0.74, bevel_width=0.025)
-    bmesh.ops.create_cone(
-        bm_bath_ceramic, cap_ends=True, cap_tris=False, segments=24, radius1=0.14, radius2=0.19, depth=0.41,
-        matrix=Matrix.Translation((mt_base.x + 0.10, mt_base.y, 0.205)) @ Matrix.Diagonal((1.22, 0.95, 1.0, 1.0)),
-    )
-    sh_h = 2.08 if is_full else 1.32
-    sh1, sh2 = bp_to_bl(9.00, 6.50, 0.0), bp_to_bl(9.02, 5.46, sh_h)
-    add_box_mesh(bm_bath_glass, sh1.x, sh1.y, 0.0, sh2.x, sh2.y, sh_h)
-    if is_full:
-        sr = bp_to_bl(9.58, 5.50, 0.0)
-        add_box_mesh(bm_bath_chrome, sr.x - 0.012, sr.y - 0.012, 1.05, sr.x + 0.012, sr.y + 0.012, 2.15, bevel_width=0.004)
-        add_box_mesh(bm_bath_chrome, sr.x - 0.012, sr.y - 0.28, 2.13, sr.x + 0.012, sr.y + 0.012, 2.155, bevel_width=0.004)
-        bmesh.ops.create_cone(bm_bath_chrome, cap_ends=True, cap_tris=False, segments=24, radius1=0.11, radius2=0.11, depth=0.016, matrix=Matrix.Translation((sr.x, sr.y - 0.27, 2.11)))
+            # 镜后暖白光环形灯带 + 深古铜窄框 + 高反镜面（紧贴南墙 z=7.56）
+            mc_led = bp_to_bl(bx, 7.550, 1.46)
+            bmesh.ops.create_cone(bm_bath_led, cap_ends=True, cap_tris=False, segments=36, radius1=0.322, radius2=0.322, depth=0.012, matrix=Matrix.Translation(mc_led) @ Matrix.Rotation(math.pi / 2.0, 4, "X"))
+            mc_frm = bp_to_bl(bx, 7.536, 1.46)
+            bmesh.ops.create_cone(bm_bath_handles, cap_ends=True, cap_tris=False, segments=36, radius1=0.308, radius2=0.308, depth=0.022, matrix=Matrix.Translation(mc_frm) @ Matrix.Rotation(math.pi / 2.0, 4, "X"))
+            mc_mir = bp_to_bl(bx, 7.523, 1.46)
+            bmesh.ops.create_cone(bm_bath_mirror, cap_ends=True, cap_tris=False, segments=36, radius1=0.296, radius2=0.296, depth=0.008, matrix=Matrix.Translation(mc_mir) @ Matrix.Rotation(math.pi / 2.0, 4, "X"))
+    # 主卫台面摆件（极简陶瓷漱口杯与香薰瓶）
+    for dx_b, dz_b, r_b, h_b in ((9.18, 7.42, 0.032, 0.11), (9.24, 7.44, 0.024, 0.085)):
+        bp_p = bp_to_bl(dx_b, dz_b, 0.838)
+        bmesh.ops.create_cone(bm_bath_ceramic, cap_ends=True, cap_tris=False, segments=18, radius1=r_b, radius2=r_b * 0.9, depth=h_b, matrix=Matrix.Translation((bp_p.x, bp_p.y, 0.838 + h_b * 0.5)))
 
-    for b in (bm_plinth, bm_kit_cab, bm_kit_stone, bm_kit_chrome, bm_kit_dark, bm_entry_cab, bm_entry_mat, bm_bath_cab, bm_bath_stone, bm_bath_ceramic, bm_bath_chrome, bm_bath_glass, bm_bath_mirror):
+    # 主卫西墙一体化智能马桶（z=5.96，紧贴西墙 x=7.85，避开南侧门洞 z=6.62..7.44）
+    add_smart_toilet(bm_bath_ceramic, bm_bath_chrome, 7.85, 5.96)
+
+    # 主卫东北角酒店级步入式玻璃淋浴间（x=9.04..10.12, z=5.44..6.46，净留 58cm 宽步入通道至浴室柜）
+    # 石材挡水条（沿西/南两面围合）
+    sc1, sc2 = bp_to_bl(9.00, 6.48, 0.0), bp_to_bl(9.08, 5.44, 0.055)
+    add_box_mesh(bm_bath_stone, sc1.x, sc1.y, 0.0, sc2.x, sc2.y, 0.055, bevel_width=0.005)
+    sc3, sc4 = bp_to_bl(9.00, 6.48, 0.0), bp_to_bl(10.12, 6.40, 0.055)
+    add_box_mesh(bm_bath_stone, sc3.x, sc3.y, 0.0, sc4.x, sc4.y, 0.055, bevel_width=0.005)
+    sh_h = 2.12 if is_full else 1.32
+    # 淋浴超白钢化玻璃隔断 + 极窄哑光黑/古铜边框型材与拉杆
+    sh1, sh2 = bp_to_bl(9.034, 6.45, 0.055), bp_to_bl(9.048, 5.44, sh_h)
+    add_box_mesh(bm_bath_glass, sh1.x, sh1.y, 0.055, sh2.x, sh2.y, sh_h)
+    for fx0, fz0, fx1, fz1, fh0, fh1 in (
+        (9.026, 5.435, 9.056, 5.468, 0.055, sh_h),
+        (9.026, 6.432, 9.056, 6.462, 0.055, sh_h),
+        (9.026, 5.435, 9.056, 6.462, 0.055, 0.082),
+        (9.026, 5.435, 9.056, 6.462, sh_h - 0.026, sh_h),
+    ):
+        p1, p2 = bp_to_bl(fx0, fz1, fh0), bp_to_bl(fx1, fz0, fh1)
+        add_box_mesh(bm_bath_handles, p1.x, p1.y, fh0, p2.x, p2.y, fh1, bevel_width=0.003)
+    if is_full:
+        # 顶部横向固定拉杆（连接玻璃隔断顶至东外墙）
+        sb_t1, sb_t2 = bp_to_bl(9.04, 6.44, sh_h - 0.018), bp_to_bl(10.12, 6.415, sh_h + 0.006)
+        add_box_mesh(bm_bath_handles, sb_t1.x, sb_t1.y, sh_h - 0.018, sb_t2.x, sb_t2.y, sh_h + 0.006, bevel_width=0.002)
+        # 淋浴区北墙石材背板与发光收纳壁龛（x=9.12..10.12, z=5.435）
+        swp1, swp2 = bp_to_bl(9.10, 5.456, 0.055), bp_to_bl(10.12, 5.434, 2.38)
+        add_box_mesh(bm_bath_stone, swp1.x, swp1.y, 0.055, swp2.x, swp2.y, 2.38, bevel_width=0.003)
+        # 突出式壁龛边框搁板 + 顶部暖光灯带 + 两瓶极简洗浴瓶
+        for ny0, ny1 in ((1.06, 1.085), (1.38, 1.405)):
+            np1, np2 = bp_to_bl(9.16, 5.56, ny0), bp_to_bl(9.52, 5.45, ny1)
+            add_box_mesh(bm_bath_stone, np1.x, np1.y, ny0, np2.x, np2.y, ny1, bevel_width=0.003)
+        nl1, nl2 = bp_to_bl(9.18, 5.52, 1.370), bp_to_bl(9.50, 5.49, 1.382)
+        add_box_mesh(bm_bath_led, nl1.x, nl1.y, 1.370, nl2.x, nl2.y, 1.382)
+        for bx_p, r_p, h_p in ((9.26, 0.028, 0.16), (9.37, 0.026, 0.14)):
+            bp_p = bp_to_bl(bx_p, 5.505, 1.085)
+            bmesh.ops.create_cone(bm_bath_ceramic, cap_ends=True, cap_tris=False, segments=16, radius1=r_p, radius2=r_p * 0.92, depth=h_p, matrix=Matrix.Translation((bp_p.x, bp_p.y, 1.085 + h_p * 0.5)))
+        # 恒温雨淋花洒套装（横向恒温阀体 + 双控温旋钮 + 圆柱立管 + 顶喷雨淋盘 + 侧手持花洒）
+        sr = bp_to_bl(9.72, 5.475, 0.0)
+        # 恒温混水阀横杆（h=1.04m）
+        add_box_mesh(bm_bath_chrome, sr.x - 0.125, sr.y - 0.042, 1.02, sr.x + 0.125, sr.y + 0.015, 1.062, bevel_width=0.006)
+        for kx in (-0.115, 0.115):
+            bmesh.ops.create_cone(bm_bath_chrome, cap_ends=True, cap_tris=False, segments=20, radius1=0.022, radius2=0.020, depth=0.025, matrix=Matrix.Translation((sr.x + kx, sr.y - 0.02, 1.041)) @ Matrix.Rotation(math.pi / 2.0, 4, "Y"))
+        # 圆柱立管 + 顶喷弯臂 + Ø26cm 超薄大顶喷
+        bmesh.ops.create_cone(bm_bath_chrome, cap_ends=True, cap_tris=False, segments=18, radius1=0.012, radius2=0.012, depth=1.14, matrix=Matrix.Translation((sr.x, sr.y - 0.012, 1.62)))
+        add_box_mesh(bm_bath_chrome, sr.x - 0.011, sr.y - 0.34, 2.17, sr.x + 0.011, sr.y + 0.005, 2.192, bevel_width=0.004)
+        bmesh.ops.create_cone(bm_bath_chrome, cap_ends=True, cap_tris=False, segments=32, radius1=0.13, radius2=0.13, depth=0.014, matrix=Matrix.Translation((sr.x, sr.y - 0.32, 2.155)))
+        # 侧挂手持花洒支座与手柄
+        bmesh.ops.create_cone(bm_bath_chrome, cap_ends=True, cap_tris=False, segments=16, radius1=0.014, radius2=0.018, depth=0.18, matrix=Matrix.Translation((sr.x + 0.17, sr.y - 0.045, 1.48)) @ Matrix.Rotation(math.radians(16.0), 4, "X"))
+        bmesh.ops.create_cone(bm_bath_chrome, cap_ends=True, cap_tris=False, segments=20, radius1=0.045, radius2=0.042, depth=0.016, matrix=Matrix.Translation((sr.x + 0.17, sr.y - 0.068, 1.575)) @ Matrix.Rotation(math.radians(32.0), 4, "X"))
+
+    for b in (
+        bm_plinth, bm_kit_cab, bm_kit_stone, bm_kit_fridge, bm_kit_dark,
+        bm_entry_cab, bm_entry_wood, bm_entry_mat,
+        bm_bath_cab, bm_bath_stone, bm_bath_ceramic, bm_bath_mirror,
+    ):
         apply_meter_box_uv(b)
 
     finalize_bmesh_object("MaquettePlinth", bm_plinth, mats["plinth"], fix_col)
     finalize_bmesh_object("KitchenCabinets", bm_kit_cab, mats["cabinet"], fix_col)
+    finalize_bmesh_object("KitchenHandles", bm_kit_handles, mats["bronze"], fix_col)
     finalize_bmesh_object("KitchenCountertops", bm_kit_stone, mats["stone"], fix_col)
     finalize_bmesh_object("KitchenChrome", bm_kit_chrome, mats["chrome"], fix_col, smooth=True)
+    finalize_bmesh_object("KitchenFridge", bm_kit_fridge, mats["ceramic"], fix_col, smooth=False)
     finalize_bmesh_object("KitchenAppliances", bm_kit_dark, mats["dark"], fix_col)
+    finalize_bmesh_object("KitchenSlidingGlass", bm_kit_glass, mats["glass"], fix_col)
     finalize_bmesh_object("KitchenAccentLEDs", bm_kit_led, mats["led_warm"], fix_col)
     finalize_bmesh_object("EntryShoeCabinet", bm_entry_cab, mats["cabinet"], fix_col)
+    finalize_bmesh_object("EntryCabinetWood", bm_entry_wood, mats["oak"], fix_col)
+    finalize_bmesh_object("EntryCabinetHandles", bm_entry_handles, mats["bronze"], fix_col)
+    finalize_bmesh_object("EntryLEDs", bm_entry_led, mats["led_warm"], fix_col)
     finalize_bmesh_object("EntryMat", bm_entry_mat, mats["dark"], fix_col)
     finalize_bmesh_object("BathVanities", bm_bath_cab, mats["cabinet"], fix_col)
+    finalize_bmesh_object("BathHandles", bm_bath_handles, mats["bronze"], fix_col)
     finalize_bmesh_object("BathCountertops", bm_bath_stone, mats["stone"], fix_col)
     finalize_bmesh_object("BathCeramics", bm_bath_ceramic, mats["ceramic"], fix_col, smooth=True)
     finalize_bmesh_object("BathChrome", bm_bath_chrome, mats["chrome"], fix_col, smooth=True)
     finalize_bmesh_object("ShowerGlass", bm_bath_glass, mats["glass"], fix_col)
     finalize_bmesh_object("BathMirrors", bm_bath_mirror, mats["mirror"], fix_col, smooth=True)
+    finalize_bmesh_object("BathLEDs", bm_bath_led, mats["led_warm"], fix_col)
 
 
 def add_anchor_empties(col):
@@ -1339,7 +1748,7 @@ def bake_apartment_cycles_maps():
     arch_objs = [bpy.data.objects[n] for n in arch_names if n in bpy.data.objects]
 
     temp_hidden = []
-    for hname in ("WindowGlass", "ShowerGlass", "CurtainLivingSheer", "CurtainMasterSheer", "MaquettePlinth"):
+    for hname in ("WindowGlass", "ShowerGlass", "KitchenSlidingGlass", "CurtainLivingSheer", "CurtainMasterSheer", "MaquettePlinth"):
         ho = bpy.data.objects.get(hname)
         if ho:
             ho.hide_render = True
@@ -1351,9 +1760,10 @@ def bake_apartment_cycles_maps():
         "WardrobeBed2", "WardrobeBed2Handles",
         "LaundryCabinet", "LaundryHandles", "LaundryWasherBody", "LaundryWasherPanels",
         "LaundryWasherRings", "LaundryWasherGlass", "LaundrySinkTop", "LaundrySinkChrome", "LaundryLED",
-        "EntryShoeCabinet", "EntryMat",
-        "KitchenCabinets", "KitchenCountertops", "KitchenChrome", "KitchenAppliances", "KitchenAccentLEDs",
-        "BathVanities", "BathCountertops", "BathCeramics", "BathChrome", "BathMirrors",
+        "EntryShoeCabinet", "EntryCabinetWood", "EntryCabinetHandles", "EntryLEDs", "EntryMat",
+        "KitchenCabinets", "KitchenHandles", "KitchenCountertops", "KitchenChrome",
+        "KitchenFridge", "KitchenAppliances", "KitchenSlidingGlass", "KitchenAccentLEDs",
+        "BathVanities", "BathHandles", "BathCountertops", "BathCeramics", "BathChrome", "BathMirrors", "BathLEDs",
         "LivingSideboard", "LivingSideboardTop", "LivingSideboardCoffee",
         "BalconyTableStools", "BalconyTableLegs",
         "TvFeatureSlats", "TvFeaturePanel", "TvAccentLEDs",

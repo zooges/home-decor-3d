@@ -41,7 +41,15 @@ export interface DecorFinishState {
   doorStyle: string
 }
 
-export type CameraPresetId = 'living' | 'southView' | 'balcony' | 'overview' | 'master' | 'bedrooms' | 'top'
+export type CameraPresetId =
+  | 'living'
+  | 'southView'
+  | 'kitchen'
+  | 'balcony'
+  | 'overview'
+  | 'master'
+  | 'bedrooms'
+  | 'top'
 
 export type ViewMode = 'orbit' | 'vr'
 

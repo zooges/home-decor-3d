@@ -57,8 +57,46 @@ const FLOOR_SURFACES = new Set<SurfaceId>(['floor', 'bedroomFloor', 'wetFloor'])
 
 let cachedRoomAoTex: THREE.Texture | null = null
 let cachedRoomLightmapTex: THREE.Texture | null = null
+let cachedBathMirrorTex: THREE.CanvasTexture | null = null
 const aoLoader = new THREE.TextureLoader()
 const roomFloorMatCache = new Map<string, THREE.MeshStandardMaterial>()
+
+function getBathMirrorTexture(): THREE.CanvasTexture {
+  if (cachedBathMirrorTex) return cachedBathMirrorTex
+  const canvas = document.createElement('canvas')
+  canvas.width = 512
+  canvas.height = 512
+  const ctx = canvas.getContext('2d')!
+  const bg = ctx.createLinearGradient(0, 0, 512, 512)
+  bg.addColorStop(0, '#eef3f7')
+  bg.addColorStop(0.45, '#f6f3ee')
+  bg.addColorStop(0.78, '#e6e1d8')
+  bg.addColorStop(1, '#d8d2c8')
+  ctx.fillStyle = bg
+  ctx.fillRect(0, 0, 512, 512)
+  // 柔和自然窗光高光斜带（避免卫浴镜面映出摄影棚黑色背景幕布）
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.42)'
+  ctx.beginPath()
+  ctx.moveTo(48, 0)
+  ctx.lineTo(168, 0)
+  ctx.lineTo(44, 512)
+  ctx.lineTo(-40, 512)
+  ctx.closePath()
+  ctx.fill()
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.24)'
+  ctx.beginPath()
+  ctx.moveTo(212, 0)
+  ctx.lineTo(256, 0)
+  ctx.lineTo(132, 512)
+  ctx.lineTo(88, 512)
+  ctx.closePath()
+  ctx.fill()
+  const tex = new THREE.CanvasTexture(canvas)
+  tex.colorSpace = THREE.SRGBColorSpace
+  tex.needsUpdate = true
+  cachedBathMirrorTex = tex
+  return tex
+}
 
 function getOrCreateOverrideFloorMaterial(materialId: string): THREE.MeshStandardMaterial | null {
   const existing = roomFloorMatCache.get(materialId)
@@ -197,22 +235,35 @@ function matchDecorId(name: string): BuiltInDecorId | null {
   ) {
     return 'laundryCabinet'
   }
-  if (lower === 'entryshoecabinet' || lower === 'entrymat') return 'entryCabinet'
+  if (
+    lower === 'entryshoecabinet' ||
+    lower === 'entrycabinetwood' ||
+    lower === 'entrycabinethandles' ||
+    lower === 'entryleds' ||
+    lower === 'entrymat'
+  ) {
+    return 'entryCabinet'
+  }
   if (
     lower === 'kitchencabinets' ||
+    lower === 'kitchenhandles' ||
     lower === 'kitchencountertops' ||
     lower === 'kitchenchrome' ||
+    lower === 'kitchenfridge' ||
     lower === 'kitchenappliances' ||
+    lower === 'kitchenslidingglass' ||
     lower === 'kitchenaccentleds'
   ) {
     return 'kitchenCabinets'
   }
   if (
     lower === 'bathvanities' ||
+    lower === 'bathhandles' ||
     lower === 'bathcountertops' ||
     lower === 'bathceramics' ||
     lower === 'bathchrome' ||
     lower === 'bathmirrors' ||
+    lower === 'bathleds' ||
     lower === 'showerglass'
   ) {
     return 'bathFixtures'
@@ -967,7 +1018,11 @@ export function Room() {
           const lower = node.name.trim().toLowerCase()
           if (lower === 'tvfeaturepanel') {
             ensureNormalizedPanelUv(node.geometry)
-          } else if (lower === 'artlivingcanvas' || lower === 'artfoyercanvas') {
+          } else if (
+            lower === 'artlivingcanvas' ||
+            lower === 'artfoyercanvas' ||
+            lower === 'bathmirrors'
+          ) {
             ensurePerIslandArtUv(node.geometry)
           } else if (
             lower.includes('slats') ||
@@ -999,7 +1054,7 @@ export function Room() {
             if (m) m.side = THREE.DoubleSide
           }
         }
-        if (/coveled|accentled|laundryled|led_warm/i.test(node.name)) {
+        if (/coveled|accentled|laundryled|bathled|entryled|led_warm/i.test(node.name)) {
           const mats = Array.isArray(node.material) ? node.material : [node.material]
           for (const m of mats) {
             if (m instanceof THREE.MeshStandardMaterial) {
@@ -1007,13 +1062,18 @@ export function Room() {
             }
           }
         }
-        // 精细质感标定：断桥铝系统窗框、阳台洗烘机烤漆机身、拉丝镀铬滚筒门圈、深色视窗玻璃与鹅颈龙头
+        // 精细质感标定：断桥铝系统窗框、阳台洗烘机、厨房钛银冰箱/黑玻厨电/防溅石材、双卫瓷具/背光镜/玻璃隔断
         {
           const nLow = node.name.trim().toLowerCase()
           const mats = Array.isArray(node.material) ? node.material : [node.material]
           for (const m of mats) {
             if (!(m instanceof THREE.MeshStandardMaterial)) continue
-            if (nLow === 'windowframes') {
+            if (
+              nLow === 'windowframes' ||
+              nLow === 'kitchenhandles' ||
+              nLow === 'bathhandles' ||
+              nLow === 'entrycabinethandles'
+            ) {
               m.color.set('#302d2a')
               m.roughness = 0.34
               m.metalness = 0.72
@@ -1026,6 +1086,54 @@ export function Room() {
               m.metalness = 0.08
               m.envMapIntensity = 0.42
               m.depthWrite = false
+            } else if (nLow === 'kitchenslidingglass' || nLow === 'showerglass') {
+              m.color.set('#eef6fb')
+              m.transparent = true
+              m.opacity = 0.18
+              m.roughness = 0.05
+              m.metalness = 0.10
+              m.envMapIntensity = 0.65
+              m.depthWrite = false
+            } else if (nLow === 'kitchenfridge') {
+              m.color.set('#d2d5da')
+              m.roughness = 0.36
+              m.metalness = 0.52
+              m.envMapIntensity = 0.62
+            } else if (nLow === 'kitchenappliances') {
+              m.color.set('#1a1c20')
+              m.roughness = 0.18
+              m.metalness = 0.16
+              m.envMapIntensity = 0.78
+            } else if (
+              nLow === 'kitchenchrome' ||
+              nLow === 'bathchrome' ||
+              nLow === 'laundrywasherrings' ||
+              nLow === 'laundrysinkchrome'
+            ) {
+              m.color.set('#dadde1')
+              m.roughness = 0.19
+              m.metalness = 0.90
+              m.envMapIntensity = 1.05
+            } else if (nLow === 'bathceramics') {
+              m.color.set('#f8f7f4')
+              m.roughness = 0.14
+              m.metalness = 0.02
+              m.envMapIntensity = 0.70
+            } else if (nLow === 'bathmirrors') {
+              m.map = getBathMirrorTexture()
+              m.color.set('#ffffff')
+              m.roughness = 0.14
+              m.metalness = 0.28
+              m.envMapIntensity = 0.32
+            } else if (nLow === 'kitchencountertops' || nLow === 'bathcountertops') {
+              const pbr = getDecorPbrSet('textures/pbr/marble_01', [1.4, 1.4])
+              m.map = pbr.map
+              m.normalMap = pbr.normalMap
+              m.normalScale.set(0.22, 0.22)
+              m.color.set('#f4efe7')
+              m.roughness = 0.42
+              m.metalness = 0.02
+              m.envMapIntensity = 0.52
             } else if (nLow === 'laundrywasherbody') {
               m.color.set('#f2f0ec')
               m.roughness = 0.28
@@ -1036,11 +1144,6 @@ export function Room() {
               m.roughness = 0.14
               m.metalness = 0.14
               m.envMapIntensity = 0.95
-            } else if (nLow === 'laundrywasherrings' || nLow === 'laundrysinkchrome') {
-              m.color.set('#d5d8dc')
-              m.roughness = 0.22
-              m.metalness = 0.88
-              m.envMapIntensity = 1.05
             } else if (nLow === 'laundrywasherglass') {
               m.color.set('#14171b')
               m.roughness = 0.08
@@ -1173,7 +1276,9 @@ export function Room() {
         lower !== 'tvaccentleds' &&
         lower !== 'masterheadboardled' &&
         lower !== 'kitchenaccentleds' &&
-        lower !== 'laundryled'
+        lower !== 'laundryled' &&
+        lower !== 'bathleds' &&
+        lower !== 'entryleds'
       ) {
         return
       }
@@ -1181,11 +1286,15 @@ export function Room() {
       const isMasterLed = lower === 'masterheadboardled'
       const isKitLed = lower === 'kitchenaccentleds'
       const isLaundryLed = lower === 'laundryled'
+      const isBathLed = lower === 'bathleds'
+      const isEntryLed = lower === 'entryleds'
       const hidden =
         (isTvLed && Boolean(hiddenDecor.tvWall)) ||
         (isMasterLed && Boolean(hiddenDecor.masterHeadboard)) ||
         (isKitLed && Boolean(hiddenDecor.kitchenCabinets)) ||
-        (isLaundryLed && Boolean(hiddenDecor.laundryCabinet))
+        (isLaundryLed && Boolean(hiddenDecor.laundryCabinet)) ||
+        (isBathLed && Boolean(hiddenDecor.bathFixtures)) ||
+        (isEntryLed && Boolean(hiddenDecor.entryCabinet))
       node.visible = !hidden
 
       const on =
@@ -1209,6 +1318,8 @@ export function Room() {
     customLighting.kelvin,
     decorFinish.tvWallLedOn,
     glbRoom,
+    hiddenDecor.bathFixtures,
+    hiddenDecor.entryCabinet,
     hiddenDecor.kitchenCabinets,
     hiddenDecor.laundryCabinet,
     hiddenDecor.masterHeadboard,
