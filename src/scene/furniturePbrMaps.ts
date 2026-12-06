@@ -269,13 +269,14 @@ export function enhanceModelMaterialsWithMicroPbr(root: THREE.Object3D): void {
         const isLeatherOrChair = /leather|chair|diningchair|armchair/i.test(name)
         const isPlant = /plant|leaf|leaves|pot|dirt|ground/i.test(name)
         if (isLeatherOrChair) {
-          mat.roughness = Math.max(mat.roughness, 0.92)
-          mat.envMapIntensity = 0.52
+          // 头层真皮柔缎光泽：保留自然窗光高光过渡，不死哑也不发塑料亮
+          mat.roughness = Math.max(0.56, Math.min(mat.roughness, 0.72))
+          mat.envMapIntensity = 0.72
         } else if (isPlant) {
-          mat.roughness = Math.max(mat.roughness, 0.78)
-          mat.envMapIntensity = 0.45
+          mat.roughness = Math.max(mat.roughness, 0.68)
+          mat.envMapIntensity = 0.56
         } else {
-          mat.envMapIntensity = 0.68
+          mat.envMapIntensity = 0.82
         }
         mat.needsUpdate = true
         continue
@@ -300,18 +301,18 @@ export function enhanceModelMaterialsWithMicroPbr(root: THREE.Object3D): void {
       } else if (name.includes('rug')) {
         mat.map = rugPack.map
         mat.normalMap = rugPack.normalMap
-        mat.normalScale.set(0.95, 0.95)
+        mat.normalScale.set(1.45, 1.45)
         mat.roughnessMap = rugPack.roughnessMap
-        mat.color.set('#ebe4d8')
+        mat.color.set('#e6dfd2')
         mat.roughness = 0.98
         mats[i] = upgradeToPhysicalFabricMaterial(mat, 0.85)
         replaced = true
       } else if (name.includes('leather')) {
         mat.normalMap = leatherPack.normalMap
-        mat.normalScale.set(0.6, 0.6)
+        mat.normalScale.set(0.65, 0.65)
         mat.roughnessMap = leatherPack.roughnessMap
-        mat.roughness = 0.94
-        mat.envMapIntensity = 0.52
+        mat.roughness = 0.66
+        mat.envMapIntensity = 0.72
         mat.needsUpdate = true
       } else if (name.includes('curtain')) {
         mat.map = linenPack.map
@@ -333,44 +334,44 @@ export function enhanceModelMaterialsWithMicroPbr(root: THREE.Object3D): void {
       } else if (name.includes('walnut') || name.includes('entry_door')) {
         mat.map = walnutPack.map
         mat.normalMap = walnutPack.normalMap
-        mat.normalScale.set(0.5, 0.5)
+        mat.normalScale.set(0.55, 0.55)
         mat.roughnessMap = walnutPack.roughnessMap
         mat.color.set('#d4bea8')
-        mat.roughness = 0.88
-        mat.envMapIntensity = 0.58
+        mat.roughness = 0.62
+        mat.envMapIntensity = 0.78
         mat.needsUpdate = true
       } else if (name.includes('door_leaf') || name.includes('door_frame')) {
         mat.normalMap = oakPack.normalMap
-        mat.normalScale.set(0.22, 0.22)
+        mat.normalScale.set(0.24, 0.24)
         mat.roughnessMap = oakPack.roughnessMap
         mat.color.set('#e3dad0')
-        mat.roughness = 0.76
-        mat.envMapIntensity = 0.44
+        mat.roughness = 0.68
+        mat.envMapIntensity = 0.56
         mat.needsUpdate = true
       } else if (
         name.includes('wardrobe') ||
         name.includes('cabinet') ||
         name.includes('baseboard')
       ) {
-        // 高定肤感哑光烤漆柜体与踢脚线：微细哑光肌理，拒绝发亮白塑料盒感
+        // 高定肤感哑光烤漆柜体与踢脚线：微细哑光肌理，自然漫反光不发塑料亮
         mat.normalMap = mattePlasterPack.normalMap
         mat.normalScale.set(0.07, 0.07)
-        mat.roughness = 0.74
+        mat.roughness = 0.68
         mat.metalness = 0.01
-        mat.envMapIntensity = 0.42
+        mat.envMapIntensity = 0.52
         mat.needsUpdate = true
       } else if (name.includes('wood') || name.includes('oak') || name.includes('slat')) {
         mat.map = oakPack.map
         mat.normalMap = oakPack.normalMap
-        mat.normalScale.set(0.46, 0.46)
+        mat.normalScale.set(0.5, 0.5)
         mat.roughnessMap = oakPack.roughnessMap
         mat.color.set('#f1e4d3')
-        mat.roughness = 0.88
-        mat.envMapIntensity = 0.55
+        mat.roughness = 0.64
+        mat.envMapIntensity = 0.74
         mat.needsUpdate = true
       } else if (name.includes('metal') || name.includes('brass') || name.includes('bronze')) {
-        mat.roughness = Math.max(mat.roughness, 0.28)
-        mat.envMapIntensity = 0.85
+        mat.roughness = Math.max(mat.roughness, 0.24)
+        mat.envMapIntensity = 1.15
         mat.needsUpdate = true
       } else if (name.includes('dark') || name.includes('body')) {
         mat.roughness = Math.max(mat.roughness, 0.58)

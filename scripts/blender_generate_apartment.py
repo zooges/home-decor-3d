@@ -1828,40 +1828,55 @@ def bake_apartment_cycles_maps():
     ao_img.save_render(ao_path, scene=scene)
     print(f"  [Cycles] 已烘焙 2K 全屋光追 AO 贴图：{ao_path} ({os.path.getsize(ao_path) // 1024} KB, {time.time() - t0:.1f}s)")
 
-    # ---------- PASS 1B: 1536x1536 Cycles 物理光追多反弹日光 GI 照度图 (room-lightmap.jpg) ----------
+    # ---------- PASS 1B: 2048x2048 Cycles Nishita 物理天光 + 30° 午后暖阳多反弹 GI 照度图 ----------
     t_gi = time.time()
-    gi_size = 1536
+    gi_size = 2048
     gi_img = bpy.data.images.new("RoomGI", width=gi_size, height=gi_size, alpha=False, float_buffer=True)
 
-    # 设置真实自然天光环境 + 南偏西 35° 斜射暖太阳光（从 6.7m 阳台窗与主卧窗自然斜照室内并暖色反弹至天花）
+    # 采用 Blender Cycles 原生 Nishita 物理大气天光模型：真实瑞利/米氏大气散射 + 西南 30° 暖太阳光斜射进厅
     world = scene.world
     world.use_nodes = True
     wnt = world.node_tree
     wnt.nodes.clear()
+    w_sky = wnt.nodes.new("ShaderNodeTexSky")
+    w_sky.sky_type = "MULTIPLE_SCATTERING"
+    w_sky.sun_disc = True
+    w_sky.sun_size = math.radians(3.2)
+    w_sky.sun_intensity = 1.85
+    # Blender SkyTexture: 0° = 北(+Y), 180° = 南(-Y)；设 152° 让西南午后暖阳精准斜射穿入 5.9m 南阳台落地窗与主卧飘窗！
+    w_sky.sun_elevation = math.radians(27.0)
+    w_sky.sun_rotation = math.radians(152.0)
+    w_sky.altitude = 120.0
+    if hasattr(w_sky, "air_density"):
+        w_sky.air_density = 1.2
+    if hasattr(w_sky, "dust_density"):
+        w_sky.dust_density = 1.45
+    if hasattr(w_sky, "ozone_density"):
+        w_sky.ozone_density = 1.25
     w_bg = wnt.nodes.new("ShaderNodeBackground")
-    w_bg.inputs["Color"].default_value = (0.76, 0.85, 0.96, 1.0)
-    w_bg.inputs["Strength"].default_value = 1.85
+    w_bg.inputs["Strength"].default_value = 0.62
     w_out = wnt.nodes.new("ShaderNodeOutputWorld")
+    wnt.links.new(w_sky.outputs["Color"], w_bg.inputs["Color"])
     wnt.links.new(w_bg.outputs["Background"], w_out.inputs["Surface"])
 
+    # 仅留极轻柔的辅助平行光对齐西南天光主方向，保持单一清晰阳光轴线（零双重重影）
     sun_data = bpy.data.lights.new("_BakeSun", type="SUN")
-    sun_data.energy = 3.8
-    sun_data.color = (1.0, 0.92, 0.78)
-    sun_data.angle = math.radians(7.5)
+    sun_data.energy = 0.6
+    sun_data.color = (1.0, 0.90, 0.74)
+    sun_data.angle = math.radians(10.0)
     sun_obj = bpy.data.objects.new("_BakeSun", sun_data)
     scene.collection.objects.link(sun_obj)
-    # 光线沿 -Z_bl? Blender: 南在 -Y_bl，北在 +Y_bl；让太阳从西南 (-X, -Y, +Z) 射向东北 (+X, +Y, -Z)
-    sun_obj.rotation_euler = (math.radians(52.0), math.radians(14.0), math.radians(-26.0))
+    sun_obj.rotation_euler = (math.radians(60.0), math.radians(14.0), math.radians(-26.0))
 
-    # 柔和室内灯槽与北侧过道间补面积光，避免北厨卫与玄关死黑同时保持层次对比
+    # 仅在封闭过道与厨卫保留克制微弱环境补光（较 V8 削减 70%），彻底保留真实窗光衰减与明暗立体反差
     fill_lights = []
     for lname, bx, bz, h, energy, sz, col_rgb in (
-        ("_GiHall", 2.0, 4.2, 2.72, 24.0, 1.4, (1.0, 0.93, 0.84)),
-        ("_GiBed1", 4.4, 3.9, 2.72, 18.0, 1.2, (0.95, 0.96, 1.0)),
-        ("_GiBed2", 8.7, 3.9, 2.72, 18.0, 1.2, (0.95, 0.96, 1.0)),
-        ("_GiKit", 1.5, 1.0, 2.72, 16.0, 1.0, (0.98, 0.97, 0.94)),
-        ("_GiMBath", 8.9, 6.5, 2.72, 14.0, 0.9, (0.96, 0.97, 1.0)),
-        ("_GiGBath", 6.6, 3.3, 2.72, 10.0, 0.7, (0.96, 0.97, 1.0)),
+        ("_GiHall", 2.0, 4.2, 2.74, 7.5, 1.5, (1.0, 0.92, 0.80)),
+        ("_GiBed1", 4.4, 3.9, 2.74, 5.5, 1.2, (0.94, 0.96, 1.0)),
+        ("_GiBed2", 8.7, 3.9, 2.74, 5.5, 1.2, (0.94, 0.96, 1.0)),
+        ("_GiKit", 1.5, 1.0, 2.74, 7.0, 1.0, (0.99, 0.96, 0.91)),
+        ("_GiMBath", 8.9, 6.5, 2.74, 6.5, 0.9, (0.98, 0.96, 0.94)),
+        ("_GiGBath", 6.6, 3.3, 2.74, 5.0, 0.7, (0.96, 0.97, 1.0)),
     ):
         ld = bpy.data.lights.new(lname, type="AREA")
         ld.energy = energy
@@ -1908,10 +1923,12 @@ def bake_apartment_cycles_maps():
         else:
             obj.data.materials.append(gi_mats["floor_main"])
 
-    scene.cycles.samples = 40
+    scene.cycles.samples = 56
     scene.render.bake.target = "IMAGE_TEXTURES"
-    scene.render.bake.margin = 12
-    scene.render.bake.use_pass_direct = True
+    scene.render.bake.margin = 14
+    # 仅烘焙纯多反弹间接全局光 (INDIRECT GI)：彻底杜绝与实时 4K 阳光叠加造成南向墙面过曝死白，
+    # 同时保留真实的阳光地板→天花暖金反弹、天光冷暖色温对比与门窗暗角深邃立体感！
+    scene.render.bake.use_pass_direct = False
     scene.render.bake.use_pass_indirect = True
     scene.render.bake.use_pass_color = False
 
@@ -1920,19 +1937,19 @@ def bake_apartment_cycles_maps():
         obj.select_set(True)
         bpy.context.view_layer.objects.active = obj
         scene.render.bake.use_clear = (idx == 0)
-        bpy.ops.object.bake(type="DIFFUSE", pass_filter={"DIRECT", "INDIRECT"})
+        bpy.ops.object.bake(type="DIFFUSE", pass_filter={"INDIRECT"})
 
     gi_path = os.path.join(TEXTURES_DIR, "room-lightmap.jpg")
     old_vt = scene.view_settings.view_transform
     old_exp = scene.view_settings.exposure
-    scene.view_settings.view_transform = "AgX"
-    scene.view_settings.exposure = -0.35
+    scene.view_settings.view_transform = "Filmic"
+    scene.view_settings.exposure = 0.25
     scene.render.image_settings.file_format = "JPEG"
-    scene.render.image_settings.quality = 90
+    scene.render.image_settings.quality = 92
     gi_img.save_render(gi_path, scene=scene)
     scene.view_settings.view_transform = old_vt
     scene.view_settings.exposure = old_exp
-    print(f"  [Cycles] 已烘焙 1.5K 全屋光追日光 GI 光照图：{gi_path} ({os.path.getsize(gi_path) // 1024} KB, {time.time() - t_gi:.1f}s)")
+    print(f"  [Cycles] 已烘焙 2K 纯间接反弹 Nishita GI 光照图：{gi_path} ({os.path.getsize(gi_path) // 1024} KB, {time.time() - t_gi:.1f}s)")
 
     # 清理临时烘焙灯光与材质
     bpy.data.objects.remove(sun_obj, do_unlink=True)

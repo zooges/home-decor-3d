@@ -471,6 +471,51 @@ def add_rumpled_duvet(name, width, length, base_z, mat, col, fold_mat=None):
     return duvet_obj
 
 
+def add_draped_bed_runner(name, width, depth, base_z, y_center, mat, col):
+    """自然贴合羽绒被完整起伏并垂挂至床两侧的酒店针织床尾搭巾（零穿模、零悬浮）"""
+    bm = bmesh.new()
+    nu, nv = 26, 12
+    half_w = width * 0.5 + 0.032
+    thick = 0.016
+    top_g, bot_g = [], []
+    for iv in range(nv + 1):
+        v = iv / nv
+        y = y_center + (v - 0.5) * depth
+        row_t, row_b = [], []
+        for iu in range(nu + 1):
+            u = iu / nu
+            nx = (u - 0.5) * 2.0
+            x = nx * half_w
+            edge_x = max(0.0, abs(nx) - 0.78) / 0.22
+            # 严格跟随 add_rumpled_duvet 的峰值拱高 (0.068) + 褶皱包络 (+0.044 彻底杜绝羽绒被中段穿模)
+            loft = (1.0 - min(1.0, nx * nx * 0.48)) * 0.068
+            drop = (edge_x ** 1.9) * 0.160
+            rumple = (
+                math.sin(x * 7.2 + y * 5.6) * 0.008
+                + math.cos(x * 13.0 - y * 9.0) * 0.004
+            ) * (1.0 - edge_x * 0.5)
+            zt = base_z + loft + rumple - drop + 0.044
+            zb = zt - thick
+            row_t.append(bm.verts.new((x, y, zt)))
+            row_b.append(bm.verts.new((x, y, zb)))
+        top_g.append(row_t)
+        bot_g.append(row_b)
+
+    for iv in range(nv):
+        for iu in range(nu):
+            bm.faces.new((top_g[iv][iu], top_g[iv][iu + 1], top_g[iv + 1][iu + 1], top_g[iv + 1][iu]))
+            bm.faces.new((bot_g[iv][iu], bot_g[iv + 1][iu], bot_g[iv + 1][iu + 1], bot_g[iv][iu + 1]))
+    for iu in range(nu):
+        bm.faces.new((top_g[0][iu], bot_g[0][iu], bot_g[0][iu + 1], top_g[0][iu + 1]))
+        bm.faces.new((top_g[nv][iu], top_g[nv][iu + 1], bot_g[nv][iu + 1], bot_g[nv][iu]))
+    for iv in range(nv):
+        bm.faces.new((top_g[iv][0], top_g[iv + 1][0], bot_g[iv + 1][0], bot_g[iv][0]))
+        bm.faces.new((top_g[iv][nu], bot_g[iv][nu], bot_g[iv + 1][nu], top_g[iv + 1][nu]))
+    bm.normal_update()
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return create_obj_from_bm(name, bm, mat, col, smooth=True, subsurf_levels=1)
+
+
 def add_lathe_vessel(name, profile_rz, loc, segs=32, mat=None, col=None, fluted=False):
     bm = bmesh.new()
     rings = []
@@ -870,10 +915,7 @@ def build_bed_nordic_oak(col):
 
     add_bevel_box("Mattress", (w - 0.08, l - 0.14, 0.23), (0, -0.02, 0.44), bevel=0.055, mat=m_fab_sheet, col=col, subsurf=1)
     add_rumpled_duvet("HotelDuvet", w - 0.02, l * 0.66, 0.585, m_fab_duvet, col, fold_mat=m_fab_sheet)
-    add_plush_cushion(
-        "BedRunner", (w - 0.16, 0.42, 0.056), (0.0, -l * 0.28, 0.672),
-        mat=m_runner, col=col, puff=0.012, dimple=0.0, wrinkle=0.005, subsurf=1, seed=8.8,
-    )
+    add_draped_bed_runner("BedRunner", w - 0.02, 0.44, 0.588, -l * 0.29, m_runner, col)
 
     # 五重真实物理布料模拟充气酒店羽绒枕
     for idx, px in enumerate((-w * 0.23, w * 0.23)):
@@ -929,10 +971,7 @@ def build_bed_guest_150(col):
 
     add_bevel_box("Mattress", (w - 0.07, l - 0.12, 0.21), (0, -0.02, 0.42), bevel=0.050, mat=m_fab_sheet, col=col, subsurf=1)
     add_rumpled_duvet("GuestDuvet", w - 0.04, l * 0.65, 0.555, m_fab_duvet, col, fold_mat=m_fab_sheet)
-    add_plush_cushion(
-        "BedRunner", (w - 0.14, 0.36, 0.048), (0.0, -l * 0.27, 0.636),
-        mat=m_accent, col=col, puff=0.010, dimple=0.0, wrinkle=0.005, subsurf=1, seed=5.1,
-    )
+    add_draped_bed_runner("BedRunner", w - 0.04, 0.38, 0.558, -l * 0.28, m_accent, col)
 
     for idx, px in enumerate((-w * 0.22, w * 0.22)):
         add_cloth_inflated_pillow(f"GuestSham_{idx}", 0.52, 0.17, 0.44, (px, l / 2 - 0.26, 0.73), rot=(0.24, 0, 0), mat=m_fab_duvet, col=col, pressure=3.2)
@@ -960,10 +999,7 @@ def build_bed_guest_135(col):
 
     add_bevel_box("Mattress", (w - 0.06, l - 0.12, 0.21), (0, -0.02, 0.42), bevel=0.048, mat=m_fab_sheet, col=col, subsurf=1)
     add_rumpled_duvet("Guest135Duvet", w - 0.06, l * 0.65, 0.555, m_fab_duvet, col, fold_mat=m_fab_sheet)
-    add_plush_cushion(
-        "BedRunner", (w - 0.14, 0.34, 0.045), (0.0, -l * 0.27, 0.635),
-        mat=m_accent, col=col, puff=0.010, dimple=0.0, wrinkle=0.005, subsurf=1, seed=6.4,
-    )
+    add_draped_bed_runner("BedRunner", w - 0.06, 0.36, 0.558, -l * 0.28, m_accent, col)
 
     for idx, px in enumerate((-w * 0.22, w * 0.22)):
         add_cloth_inflated_pillow(f"G135Sham_{idx}", 0.46, 0.16, 0.42, (px, l / 2 - 0.25, 0.72), rot=(0.24, 0, 0), mat=m_fab_duvet, col=col, pressure=3.1)

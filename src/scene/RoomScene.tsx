@@ -1,6 +1,14 @@
-import { ContactShadows, Environment, OrbitControls } from '@react-three/drei'
+import { ContactShadows, Environment, Lightformer, OrbitControls } from '@react-three/drei'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
-import { Bloom, EffectComposer, N8AO, ToneMapping, Vignette } from '@react-three/postprocessing'
+import {
+  Bloom,
+  BrightnessContrast,
+  EffectComposer,
+  HueSaturation,
+  N8AO,
+  ToneMapping,
+  Vignette,
+} from '@react-three/postprocessing'
 import { ToneMappingMode } from 'postprocessing'
 import { Component, type ReactNode, Suspense, useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
@@ -12,9 +20,9 @@ import type { CameraLensId, LightingPresetId } from '../types/decor'
 import { kelvinToHex } from '../utils/colorTemp'
 import { CeilingLightFixtures } from './CeilingLightFixtures'
 import { resetPointerCursor } from './cursorManager'
+import { ExteriorSkyBackdrop } from './ExteriorSkyBackdrop'
 import { FurnitureSlot } from './FurnitureSlot'
 import { Room } from './Room'
-import { resolvePublicUrl } from './useOptionalGltf'
 import { VrController } from './VrController'
 
 export const LENS_BASE_VFOV: Record<CameraLensId, number> = {
@@ -76,60 +84,60 @@ interface LightingConfig {
 
 const LIGHTING_CONFIGS: Record<LightingPresetId, LightingConfig> = {
   daylight: {
-    background: '#e5e0d6',
-    ambientBase: 0.09,
-    ambientColor: '#fffbf4',
-    hemiSky: '#eef4fc',
-    hemiGround: '#9c8a74',
-    hemiBase: 0.2,
-    sunPos: [-4.4, 8.2, 14.2],
-    sunBase: 1.95,
-    sunColor: '#fff0d6',
-    fillBase: 0.14,
-    fillColor: '#dfeafa',
-    envBase: 0.62,
+    background: '#cfe0f0',
+    ambientBase: 0.045,
+    ambientColor: '#fffaf2',
+    hemiSky: '#cfe2f8',
+    hemiGround: '#8b775f',
+    hemiBase: 0.16,
+    sunPos: [-5.6, 6.9, 13.8],
+    sunBase: 2.95,
+    sunColor: '#ffecd0',
+    fillBase: 0.1,
+    fillColor: '#cfe2f8',
+    envBase: 0.82,
   },
   warm: {
-    background: '#dad0c2',
-    ambientBase: 0.08,
-    ambientColor: '#ffe0ba',
-    hemiSky: '#ffd3a4',
-    hemiGround: '#7a634c',
-    hemiBase: 0.16,
-    sunPos: [-7.8, 4.6, 12.2],
-    sunBase: 1.65,
-    sunColor: '#ffbe7d',
-    fillBase: 0.12,
-    fillColor: '#eed4ba',
-    envBase: 0.5,
+    background: '#d6c6b2',
+    ambientBase: 0.04,
+    ambientColor: '#ffdcb2',
+    hemiSky: '#ffc790',
+    hemiGround: '#6e5640',
+    hemiBase: 0.12,
+    sunPos: [-8.2, 4.2, 12.6],
+    sunBase: 2.45,
+    sunColor: '#ffb56c',
+    fillBase: 0.08,
+    fillColor: '#e9cca8',
+    envBase: 0.72,
   },
   night: {
-    background: '#141821',
-    ambientBase: 0.05,
-    ambientColor: '#242e44',
-    hemiSky: '#1f293e',
-    hemiGround: '#292017',
-    hemiBase: 0.1,
-    sunPos: [-4.2, 8.8, 13.8],
-    sunBase: 0.9,
-    sunColor: '#9fb4dc',
-    fillBase: 0.05,
-    fillColor: '#2a364e',
-    envBase: 0.2,
+    background: '#0f1420',
+    ambientBase: 0.03,
+    ambientColor: '#1e2840',
+    hemiSky: '#1b263d',
+    hemiGround: '#241b13',
+    hemiBase: 0.08,
+    sunPos: [-4.6, 8.6, 13.8],
+    sunBase: 0.65,
+    sunColor: '#8ba8d8',
+    fillBase: 0.04,
+    fillColor: '#25314a',
+    envBase: 0.34,
   },
   studio: {
-    background: '#e9e7e3',
-    ambientBase: 0.18,
+    background: '#e5e9ee',
+    ambientBase: 0.11,
     ambientColor: '#ffffff',
-    hemiSky: '#ffffff',
-    hemiGround: '#beb8af',
-    hemiBase: 0.28,
-    sunPos: [-4.8, 11.4, 9.6],
-    sunBase: 1.55,
-    sunColor: '#ffffff',
-    fillBase: 0.22,
-    fillColor: '#ffffff',
-    envBase: 0.72,
+    hemiSky: '#eef4fa',
+    hemiGround: '#b5afa6',
+    hemiBase: 0.22,
+    sunPos: [-5.0, 10.6, 10.2],
+    sunBase: 1.95,
+    sunColor: '#fffcf7',
+    fillBase: 0.16,
+    fillColor: '#eef4fa',
+    envBase: 0.92,
   },
 }
 
@@ -223,21 +231,124 @@ function ArchitecturalRenderEffects() {
   return (
     <EffectComposer multisampling={4} enableNormalPass>
       <N8AO
-        aoRadius={0.68}
-        intensity={1.95}
-        distanceFalloff={0.85}
+        halfRes={false}
+        aoRadius={0.56}
+        intensity={2.25}
+        distanceFalloff={0.8}
         quality="medium"
-        color="#251c14"
+        color="#211810"
       />
       <Bloom
         mipmapBlur
-        luminanceThreshold={lightingPreset === 'night' ? 0.94 : 1.12}
-        intensity={lightingPreset === 'night' ? 0.42 : 0.24}
-        radius={0.55}
+        luminanceThreshold={lightingPreset === 'night' ? 0.92 : 1.04}
+        intensity={lightingPreset === 'night' ? 0.46 : 0.32}
+        radius={0.62}
       />
-      <Vignette offset={0.34} darkness={0.22} />
+      <BrightnessContrast brightness={0.015} contrast={0.055} />
+      <HueSaturation saturation={0.035} />
+      <Vignette offset={0.38} darkness={0.18} />
       <ToneMapping mode={ToneMappingMode.AGX} />
     </EffectComposer>
+  )
+}
+
+/**
+ * 建筑级无黑幕动态环境贴图（替代暗黑摄影棚 HDRI）：
+ * 南向落地窗高亮天光软箱 + 天顶蔚蓝天光 + 暖白墙面与橡木/洞石地面反射反弹，
+ * 让地板、金属、厨卫不锈钢、陶瓷与玻璃呈现真实大横厅窗光倒影
+ */
+function ArchitecturalLightEnvironment({
+  preset,
+  intensity,
+  isDarkSky,
+}: {
+  preset: LightingPresetId
+  intensity: number
+  isDarkSky: boolean
+}) {
+  const southColor = isDarkSky
+    ? '#2b3a5c'
+    : preset === 'warm'
+      ? '#ffd8a4'
+      : preset === 'studio'
+        ? '#f7faff'
+        : '#fff8ec'
+  const southPower = isDarkSky ? 0.8 : preset === 'warm' ? 5.2 : 6.2
+  const skyColor = isDarkSky
+    ? '#1a253d'
+    : preset === 'warm'
+      ? '#9db0cf'
+      : '#cde2f8'
+  const wallBounce = isDarkSky ? '#5a432d' : '#f2e8da'
+  const floorBounce = isDarkSky ? '#3f2f20' : '#c9ae8c'
+
+  return (
+    <Environment resolution={256} frames={1} environmentIntensity={intensity}>
+      {/* 南向 6.7m 全景大落地窗主光源柔光箱 */}
+      <Lightformer
+        form="rect"
+        intensity={southPower}
+        color={southColor}
+        scale={[22, 9, 1]}
+        position={[0, 2.6, 15]}
+        target={[0, 1.2, 0]}
+      />
+      {/* 午后西南暖太阳高光点 */}
+      {!isDarkSky && (
+        <Lightformer
+          form="circle"
+          intensity={preset === 'warm' ? 9.5 : 8.0}
+          color={preset === 'warm' ? '#ffcf86' : '#fff5de'}
+          scale={5.5}
+          position={[-9, 8.5, 14]}
+          target={[0, 0, 0]}
+        />
+      )}
+      {/* 天顶清爽晴空漫反射 */}
+      <Lightformer
+        form="rect"
+        intensity={isDarkSky ? 0.45 : 2.3}
+        color={skyColor}
+        scale={[26, 26, 1]}
+        position={[0, 14, 0]}
+        rotation={[Math.PI / 2, 0, 0]}
+      />
+      {/* 北向明窗柔和天光补光 */}
+      <Lightformer
+        form="rect"
+        intensity={isDarkSky ? 0.4 : 2.1}
+        color={isDarkSky ? '#273552' : '#ddecfc'}
+        scale={[18, 7, 1]}
+        position={[0, 2.4, -15]}
+        target={[0, 1.2, 0]}
+      />
+      {/* 东西暖白墙面与暖灯光反弹 */}
+      <Lightformer
+        form="rect"
+        intensity={isDarkSky ? 1.5 : 1.15}
+        color={wallBounce}
+        scale={[22, 8, 1]}
+        position={[-14, 2.2, 0]}
+        rotation={[0, Math.PI / 2, 0]}
+      />
+      <Lightformer
+        form="rect"
+        intensity={isDarkSky ? 1.5 : 1.15}
+        color={wallBounce}
+        scale={[22, 8, 1]}
+        position={[14, 2.2, 0]}
+        rotation={[0, -Math.PI / 2, 0]}
+      />
+      {/* 室内暖木与洞石地面反弹底色 */}
+      <Lightformer
+        form="rect"
+        intensity={isDarkSky ? 0.55 : 1.05}
+        color={floorBounce}
+        scale={[26, 26, 1]}
+        position={[0, -8, 0]}
+        rotation={[-Math.PI / 2, 0, 0]}
+      />
+    </Environment>
   )
 }
 
@@ -247,17 +358,18 @@ export function RoomScene() {
   const customLighting = useDecorStore((s) => s.customLighting)
   const gizmoDragging = useDecorStore((s) => s.gizmoDragging)
   const viewMode = useDecorStore((s) => s.viewMode)
+  const renderQuality = useDecorStore((s) => s.renderQuality)
   const lighting = LIGHTING_CONFIGS[lightingPreset]
 
   const lightColor = useMemo(() => kelvinToHex(customLighting.kelvin), [customLighting.kelvin])
   const sunScale = customLighting.sunBrightness
   const isDarkSky = sunScale < 0.12
-  const bgColor = isDarkSky ? '#171b24' : lighting.background
+  const bgColor = isDarkSky ? '#0f1420' : lighting.background
 
   const mainMult = customLighting.mainLightsOn ? customLighting.interiorBrightness : 0
   const accentMult = customLighting.accentLampsOn ? customLighting.interiorBrightness : 0
   const coveMult = customLighting.coveLedOn ? customLighting.interiorBrightness : 0
-  const envIntensity = Math.max(0.18, lighting.envBase * (0.28 + 0.72 * sunScale))
+  const envIntensity = Math.max(0.24, lighting.envBase * (0.34 + 0.66 * sunScale))
 
   useEffect(() => {
     return () => {
@@ -272,13 +384,14 @@ export function RoomScene() {
         aria-label="3D 全屋装修样板间互动视图"
       >
         <Canvas
-          shadows="percentage"
+          shadows
           dpr={[1, 2]}
-          camera={{ position: DEFAULT_PRESET.position, fov: 64, near: 0.08, far: 95 }}
+          camera={{ position: DEFAULT_PRESET.position, fov: 64, near: 0.08, far: 120 }}
           gl={{
             antialias: true,
             preserveDrawingBuffer: true,
-            toneMapping: THREE.ACESFilmicToneMapping,
+            toneMapping:
+              renderQuality === 'high' ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping,
             toneMappingExposure: 1.0,
           }}
           onPointerMissed={(e) => {
@@ -288,15 +401,16 @@ export function RoomScene() {
           }}
         >
           <color attach="background" args={[bgColor]} />
+          <ExteriorSkyBackdrop preset={lightingPreset} sunBrightness={sunScale} />
 
-          {/* 主日光 + 半球环境反弹光 + 柔和北窗补光 */}
+          {/* 主日光（4K 锐利软边阴影）+ 克制半球环境反弹光 */}
           <ambientLight
-            intensity={lighting.ambientBase * (0.35 + 0.65 * sunScale) + coveMult * 0.04}
-            color={isDarkSky ? '#2c3549' : lighting.ambientColor}
+            intensity={lighting.ambientBase * (0.35 + 0.65 * sunScale) + coveMult * 0.02}
+            color={isDarkSky ? '#242e44' : lighting.ambientColor}
           />
           <hemisphereLight
             args={[
-              isDarkSky ? '#253147' : lighting.hemiSky,
+              isDarkSky ? '#1f2b42' : lighting.hemiSky,
               lighting.hemiGround,
               lighting.hemiBase * (0.32 + 0.68 * sunScale),
             ]}
@@ -306,15 +420,16 @@ export function RoomScene() {
             intensity={lighting.sunBase * sunScale}
             color={lighting.sunColor}
             castShadow={sunScale > 0.05}
-            shadow-mapSize={[2048, 2048]}
-            shadow-camera-left={-9.5}
-            shadow-camera-right={9.5}
-            shadow-camera-top={9.5}
-            shadow-camera-bottom={-9.5}
+            shadow-mapSize={[4096, 4096]}
+            shadow-camera-left={-7.6}
+            shadow-camera-right={7.6}
+            shadow-camera-top={7.6}
+            shadow-camera-bottom={-7.6}
             shadow-camera-near={1}
-            shadow-camera-far={36}
-            shadow-bias={-0.0003}
-            shadow-normalBias={0.02}
+            shadow-camera-far={34}
+            shadow-bias={-0.00035}
+            shadow-normalBias={0.035}
+            shadow-radius={2.8}
           />
           <directionalLight
             position={[7.5, 5.8, -6.5]}
@@ -322,67 +437,63 @@ export function RoomScene() {
             color={lighting.fillColor}
           />
 
-          {/* 室内可控分区灯光系统（配合 Cycles GI 光照图：日间克制点光保留自然明暗立体感，暖光与夜景充盈饱满） */}
-          {/* 西侧客厅主灯与电视墙洗墙 */}
+          {/* 室内可控分区灯光（日间高度克制避免冲淡自然窗光立体阴影，夜景/暖光模式饱满温馨） */}
           <pointLight
             position={[toWorldX(2.05), 2.58, toWorldZ(8.25)]}
-            intensity={(isDarkSky ? 2.4 : 1.15) * mainMult + 0.35 * coveMult}
-            distance={8.2}
+            intensity={(isDarkSky ? 2.5 : 0.48) * mainMult + 0.16 * coveMult}
+            distance={7.8}
             decay={2}
             color={lightColor}
           />
-          {/* 沙发后方东侧餐区吊灯 */}
           <pointLight
-            position={[toWorldX(4.94), 2.02, toWorldZ(8.25)]}
-            intensity={(isDarkSky ? 2.3 : 1.25) * mainMult + 0.32 * coveMult}
-            distance={6.4}
-            decay={2}
-            color={lightColor}
-          />
-          {/* 北侧玄关过道与落地阅读灯补光 */}
-          <pointLight
-            position={[toWorldX(1.65), 2.38, toWorldZ(4.35)]}
-            intensity={(isDarkSky ? 1.5 : 0.8) * mainMult + 0.5 * accentMult}
-            distance={6.0}
-            decay={2}
-            color={lightColor}
-          />
-          {/* 主卧主灯与床头暖光 */}
-          <pointLight
-            position={[toWorldX(8.62), 2.48, toWorldZ(9.65)]}
-            intensity={(isDarkSky ? 2.0 : 1.05) * mainMult + 0.65 * accentMult}
+            position={[toWorldX(4.95), 2.02, toWorldZ(8.25)]}
+            intensity={(isDarkSky ? 2.4 : 0.56) * mainMult + 0.15 * coveMult}
             distance={6.2}
             decay={2}
             color={lightColor}
           />
-          {/* 厨房、北向次卧与过道补光 */}
+          <pointLight
+            position={[toWorldX(1.65), 2.38, toWorldZ(4.35)]}
+            intensity={(isDarkSky ? 1.6 : 0.36) * mainMult + 0.28 * accentMult}
+            distance={5.8}
+            decay={2}
+            color={lightColor}
+          />
+          <pointLight
+            position={[toWorldX(8.62), 2.48, toWorldZ(9.60)]}
+            intensity={(isDarkSky ? 2.1 : 0.46) * mainMult + 0.38 * accentMult}
+            distance={5.8}
+            decay={2}
+            color={lightColor}
+          />
           <pointLight
             position={[toWorldX(1.48), 2.46, toWorldZ(1.05)]}
-            intensity={(isDarkSky ? 1.5 : 0.85) * mainMult + 0.3 * coveMult}
-            distance={5.0}
+            intensity={(isDarkSky ? 1.6 : 0.52) * mainMult + 0.22 * coveMult}
+            distance={4.8}
             decay={2}
             color={lightColor}
           />
           <pointLight
             position={[toWorldX(4.35), 2.5, toWorldZ(3.85)]}
-            intensity={(isDarkSky ? 1.4 : 0.78) * mainMult}
-            distance={5.2}
+            intensity={(isDarkSky ? 1.45 : 0.42) * mainMult}
+            distance={5.0}
             decay={2}
             color={lightColor}
           />
           <pointLight
             position={[toWorldX(8.72), 2.5, toWorldZ(3.85)]}
-            intensity={(isDarkSky ? 1.4 : 0.78) * mainMult}
-            distance={5.2}
+            intensity={(isDarkSky ? 1.45 : 0.42) * mainMult}
+            distance={5.0}
             decay={2}
             color={lightColor}
           />
 
-          {/* 实拍 360° 建筑摄影棚级 HDRI 环境光照 */}
+          {/* 建筑级无黑幕采光环境（大落地窗柔光 + 天空 + 暖木石地面反射反弹） */}
           <Suspense fallback={null}>
-            <Environment
-              files={resolvePublicUrl('textures/studio-interior.hdr')}
-              environmentIntensity={envIntensity * 0.68}
+            <ArchitecturalLightEnvironment
+              preset={lightingPreset}
+              intensity={envIntensity}
+              isDarkSky={isDarkSky}
             />
           </Suspense>
 
@@ -395,12 +506,12 @@ export function RoomScene() {
 
           <ContactShadows
             position={[0, 0.004, 0]}
-            opacity={0.48}
-            scale={15.5}
-            blur={1.45}
-            far={1.8}
+            opacity={0.58}
+            scale={15.2}
+            blur={1.25}
+            far={1.6}
             resolution={1024}
-            color="#221911"
+            color="#1c140d"
           />
 
           <ArchitecturalRenderEffects />

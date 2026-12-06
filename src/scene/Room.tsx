@@ -59,7 +59,7 @@ let cachedRoomAoTex: THREE.Texture | null = null
 let cachedRoomLightmapTex: THREE.Texture | null = null
 let cachedBathMirrorTex: THREE.CanvasTexture | null = null
 const aoLoader = new THREE.TextureLoader()
-const roomFloorMatCache = new Map<string, THREE.MeshStandardMaterial>()
+const roomFloorMatCache = new Map<string, THREE.MeshPhysicalMaterial>()
 
 function getBathMirrorTexture(): THREE.CanvasTexture {
   if (cachedBathMirrorTex) return cachedBathMirrorTex
@@ -98,16 +98,21 @@ function getBathMirrorTexture(): THREE.CanvasTexture {
   return tex
 }
 
-function getOrCreateOverrideFloorMaterial(materialId: string): THREE.MeshStandardMaterial | null {
+function getOrCreateOverrideFloorMaterial(materialId: string): THREE.MeshPhysicalMaterial | null {
   const existing = roomFloorMatCache.get(materialId)
   if (existing) return existing
   const asset = getMaterialById(materialId)
   if (!asset) return null
-  const mat = new THREE.MeshStandardMaterial({
+  const isStone = asset.pattern === 'marble-tile' || asset.pattern === 'terrazzo'
+  const isWood = asset.pattern === 'herringbone-wood' || asset.pattern === 'plank-wood'
+  const mat = new THREE.MeshPhysicalMaterial({
     name: `RoomFloorOverride_${materialId}`,
     color: asset.tintColor ?? asset.color,
-    roughness: asset.roughness,
+    roughness: isStone ? 0.72 : isWood ? 0.76 : 0.86,
     metalness: asset.metalness,
+    clearcoat: isStone ? 0.32 : isWood ? 0.24 : 0.1,
+    clearcoatRoughness: isStone ? 0.24 : isWood ? 0.3 : 0.45,
+    specularIntensity: isStone ? 0.68 : isWood ? 0.58 : 0.38,
     side: THREE.FrontSide,
   })
   const configure = (tex: THREE.Texture, isColor: boolean) => {
@@ -201,10 +206,10 @@ function useRoomCyclesMaps(): { aoTex: THREE.Texture | null; lightmapTex: THREE.
 
 function computeLightmapStrength(preset: LightingPresetId, sunBrightness: number): number {
   const sun = Math.max(0, Math.min(1.6, sunBrightness))
-  if (preset === 'night') return 0.14
-  if (preset === 'warm') return 0.42 + 0.36 * sun
-  if (preset === 'studio') return 0.38 + 0.28 * sun
-  return 0.36 + 0.52 * sun
+  if (preset === 'night') return 0.08
+  if (preset === 'warm') return 0.72 + 0.68 * sun
+  if (preset === 'studio') return 0.78 + 0.56 * sun
+  return 0.76 + 0.84 * sun
 }
 
 function matchDecorId(name: string): BuiltInDecorId | null {
@@ -313,7 +318,8 @@ function applyDecorFinishOption(
     const pbr = getDecorPbrSet(opt.pbrDir, opt.repeat ?? [2, 2])
     targetMat.map = opt.normalOnly ? null : pbr.map
     targetMat.normalMap = pbr.normalMap
-    const ns = opt.isFabric ? 0.78 : opt.normalOnly ? 0.12 : 0.48
+    const isRug = node.name.trim().toLowerCase().startsWith('rug')
+    const ns = isRug ? 1.45 : opt.isFabric ? 0.85 : opt.normalOnly ? 0.14 : 0.52
     targetMat.normalScale.set(ns, ns)
     targetMat.roughnessMap = opt.normalOnly && !opt.isFabric ? null : pbr.roughnessMap
     targetMat.roughness = opt.isFabric ? 0.96 : opt.normalOnly ? opt.roughness : 1.0
@@ -327,10 +333,11 @@ function applyDecorFinishOption(
   targetMat.metalness = opt.metalness
   targetMat.envMapIntensity = opt.isFabric ? 0.34 : 0.5
   if (targetMat instanceof THREE.MeshPhysicalMaterial && opt.isFabric) {
-    targetMat.sheen = 0.78
-    targetMat.sheenRoughness = 0.88
-    targetMat.specularIntensity = 0.14
-    targetMat.sheenColor.copy(targetMat.color).lerp(new THREE.Color('#fffaf2'), 0.45)
+    const isRug = node.name.trim().toLowerCase().startsWith('rug')
+    targetMat.sheen = isRug ? 0.24 : 0.68
+    targetMat.sheenRoughness = isRug ? 0.94 : 0.88
+    targetMat.specularIntensity = isRug ? 0.08 : 0.14
+    targetMat.sheenColor.copy(targetMat.color).lerp(new THREE.Color('#fffaf2'), isRug ? 0.22 : 0.42)
   }
   if (selectedHighlight) {
     targetMat.emissive.set('#b55635')
@@ -1078,13 +1085,16 @@ export function Room() {
               m.roughness = 0.34
               m.metalness = 0.72
               m.envMapIntensity = 0.85
+              if (nLow === 'windowframes') {
+                m.shadowSide = THREE.DoubleSide
+              }
             } else if (nLow === 'windowglass') {
               m.color.set('#f4f9fd')
               m.transparent = true
-              m.opacity = 0.14
+              m.opacity = 0.08
               m.roughness = 0.06
               m.metalness = 0.08
-              m.envMapIntensity = 0.42
+              m.envMapIntensity = 0.36
               m.depthWrite = false
             } else if (nLow === 'kitchenslidingglass' || nLow === 'showerglass') {
               m.color.set('#eef6fb')
@@ -1231,7 +1241,7 @@ export function Room() {
             mat.aoMapIntensity = nextAoInt
             mat.lightMap = nextLm
             mat.lightMapIntensity = nextLmInt
-            mat.envMapIntensity = FLOOR_SURFACES.has(surface) ? 0.58 : 0.42
+            mat.envMapIntensity = FLOOR_SURFACES.has(surface) ? 0.96 : 0.34
             mat.needsUpdate = true
           }
           if (overrideMat) {
@@ -1241,7 +1251,8 @@ export function Room() {
           }
           node.material = mat
           node.receiveShadow = true
-          node.castShadow = false
+          // 墙体与天花开启双面物理遮光投影（仅从真实窗洞透入阳光，彻底根除穿墙直晒死白墙面！）
+          node.castShadow = surface === 'wall' || surface === 'ceiling'
         }
       }
     })
@@ -1270,6 +1281,29 @@ export function Room() {
     glbRoom.traverse((node) => {
       if (!(node instanceof THREE.Mesh)) return
       const lower = node.name.trim().toLowerCase()
+      if (
+        lower === 'curtainlivingsheer' ||
+        lower === 'curtainmastersheer'
+      ) {
+        const sunGlow =
+          lightingPreset === 'night'
+            ? 0.04
+            : Math.max(0.06, 0.46 * customLighting.sunBrightness)
+        const sheenHex = lightingPreset === 'warm' ? '#ffe7c4' : '#fffaf0'
+        const mats = Array.isArray(node.material) ? node.material : [node.material]
+        for (const m of mats) {
+          if (!(m instanceof THREE.MeshStandardMaterial)) continue
+          m.color.set('#faf7f1')
+          m.transparent = true
+          m.opacity = 0.42
+          m.roughness = 0.92
+          m.emissive.set(sheenHex)
+          m.emissiveIntensity = sunGlow
+          m.depthWrite = false
+          m.needsUpdate = true
+        }
+        return
+      }
       if (
         lower !== 'coveled' &&
         lower !== 'coveleds' &&
@@ -1316,6 +1350,7 @@ export function Room() {
     customLighting.coveLedOn,
     customLighting.interiorBrightness,
     customLighting.kelvin,
+    customLighting.sunBrightness,
     decorFinish.tvWallLedOn,
     glbRoom,
     hiddenDecor.bathFixtures,
@@ -1324,6 +1359,7 @@ export function Room() {
     hiddenDecor.laundryCabinet,
     hiddenDecor.masterHeadboard,
     hiddenDecor.tvWall,
+    lightingPreset,
   ])
 
   // 实时应用 18 组独立内置软硬装构件的专属材质（支持单件独立换材、隐藏与选中高亮）

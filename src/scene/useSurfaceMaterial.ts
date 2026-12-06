@@ -23,7 +23,7 @@ function configureTexture(
   texture.needsUpdate = true
 }
 
-export function useSurfaceMaterial(surface: SurfaceId, isSelected: boolean): THREE.MeshStandardMaterial {
+export function useSurfaceMaterial(surface: SurfaceId, isSelected: boolean): THREE.MeshPhysicalMaterial {
   const materialId = useDecorStore((s) => s.surfaceMaterial[surface])
   const uploadId = useDecorStore((s) => s.surfaceUpload[surface])
   const upload = useDecorStore((s) => (uploadId ? s.uploads[uploadId] : undefined))
@@ -135,8 +135,11 @@ export function useSurfaceMaterial(surface: SurfaceId, isSelected: boolean): THR
   }, [externalRoughnessUrl])
 
   const material = useMemo(() => {
-    const mat = new THREE.MeshStandardMaterial({
+    const mat = new THREE.MeshPhysicalMaterial({
       side: THREE.FrontSide,
+      // 关键物理阴影设置：保持外墙/天花背面渲染自动剔除，但阴影通道双面遮光，让阳光只从真实窗洞射入室内！
+      shadowSide: THREE.DoubleSide,
+      reflectivity: 0.55,
     })
     mat.name = `Surface_${surface}`
     return mat
@@ -182,7 +185,30 @@ export function useSurfaceMaterial(surface: SurfaceId, isSelected: boolean): THR
         material.roughnessMap = null
       }
       material.color.set(asset.tintColor ?? '#ffffff')
-      material.roughness = loadedRoughness ? Math.min(1, asset.roughness) : asset.roughness
+      // 真实建筑材质光哑反差：柔抛石材/水磨石/木蜡油地板具备真实丝滑窗光掠射反射，莱姆石/乳胶漆墙顶保持纯绒哑光
+      if (isFloorGroup) {
+        if (asset.pattern === 'marble-tile' || asset.pattern === 'terrazzo') {
+          material.roughness = loadedRoughness ? 0.72 : 0.34
+          material.clearcoat = 0.32
+          material.clearcoatRoughness = 0.24
+          material.specularIntensity = 0.68
+        } else if (asset.pattern === 'herringbone-wood' || asset.pattern === 'plank-wood') {
+          material.roughness = loadedRoughness ? 0.76 : 0.42
+          material.clearcoat = 0.24
+          material.clearcoatRoughness = 0.30
+          material.specularIntensity = 0.58
+        } else {
+          material.roughness = loadedRoughness ? 0.86 : 0.62
+          material.clearcoat = 0.10
+          material.clearcoatRoughness = 0.45
+          material.specularIntensity = 0.38
+        }
+      } else {
+        material.roughness = loadedRoughness ? Math.min(1, asset.roughness) : asset.roughness
+        material.clearcoat = 0
+        material.clearcoatRoughness = 1
+        material.specularIntensity = 0.16
+      }
       material.metalness = asset.metalness
     } else if (!asset.mapUrl && loadedNormal) {
       // 纯净高亮建筑乳胶漆 / 艺术微水泥：保留真实拍摄的墙面微观肌理法线与粗糙度，避免暗灰底图污染明亮墙顶
@@ -202,6 +228,8 @@ export function useSurfaceMaterial(surface: SurfaceId, isSelected: boolean): THR
       material.color.set(asset.tintColor ?? asset.color)
       material.roughness = asset.roughness
       material.metalness = asset.metalness
+      material.clearcoat = 0
+      material.specularIntensity = isFloorGroup ? 0.45 : 0.15
     } else {
       const procedural = getProceduralTextureSet(asset)
       clonedColor = procedural.map.clone()
