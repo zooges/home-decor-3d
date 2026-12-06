@@ -2,25 +2,30 @@ import { useEffect, useState } from 'react'
 import { RoomScene } from './scene/RoomScene'
 import { useDecorStore } from './store/useDecorStore'
 import { Dock } from './ui/Dock'
+import { FurnitureQuickBar } from './ui/FurnitureQuickBar'
 import { HintBar } from './ui/HintBar'
 import { Toast } from './ui/Toast'
 import { TopBar } from './ui/TopBar'
+import { VrHud } from './ui/VrHud'
 
 export function App() {
   const [dockOpen, setDockOpen] = useState(true)
   const selected = useDecorStore((s) => s.selected)
+  const viewMode = useDecorStore((s) => s.viewMode)
   const transformMode = useDecorStore((s) => s.transformMode)
   const setSelected = useDecorStore((s) => s.setSelected)
   const setTransformMode = useDecorStore((s) => s.setTransformMode)
+  const setViewMode = useDecorStore((s) => s.setViewMode)
   const triggerCameraPreset = useDecorStore((s) => s.triggerCameraPreset)
 
+  // 选中表面时自动展开面板方便换材；VR 模式下不强行弹出遮挡视野
   useEffect(() => {
-    if (selected !== null) {
+    if (selected?.kind === 'surface') {
       setDockOpen(true)
     }
   }, [selected])
 
-  // 全局快捷键：W 移动家具、E 旋转家具、Esc 关闭控制柄/取消选中、R 复位鸟瞰视角
+  // 全局快捷键：Esc 取消选中/退出旋转环/退出 VR，R 复位视角（VR 下 WASD 专属行走，不抢占 W）
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null
@@ -35,26 +40,32 @@ export function App() {
       if (e.key === 'Escape') {
         if (transformMode !== 'off') {
           setTransformMode('off')
-        } else {
+        } else if (selected !== null) {
           setSelected(null)
+        } else if (viewMode === 'vr') {
+          setViewMode('orbit')
         }
-      } else if (e.key === 'r' || e.key === 'R') {
-        triggerCameraPreset('overview')
-      } else if ((e.key === 'w' || e.key === 'W') && selected?.kind === 'furniture') {
-        setTransformMode(transformMode === 'translate' ? 'off' : 'translate')
-      } else if ((e.key === 'e' || e.key === 'E') && selected?.kind === 'furniture') {
+      } else if (viewMode !== 'vr' && (e.key === 'r' || e.key === 'R')) {
+        triggerCameraPreset('living')
+      } else if (
+        viewMode !== 'vr' &&
+        (e.key === 'e' || e.key === 'E') &&
+        selected?.kind === 'furniture'
+      ) {
         setTransformMode(transformMode === 'rotate' ? 'off' : 'rotate')
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [selected, setSelected, setTransformMode, transformMode, triggerCameraPreset])
+  }, [selected, setSelected, setTransformMode, setViewMode, transformMode, triggerCameraPreset, viewMode])
 
   return (
     <main className="app-shell">
       <RoomScene />
       <TopBar dockOpen={dockOpen} onToggleDock={() => setDockOpen((v) => !v)} />
       <Dock open={dockOpen} />
+      <FurnitureQuickBar dockOpen={dockOpen} onOpenDock={() => setDockOpen(true)} />
+      <VrHud />
       <HintBar />
       <Toast />
     </main>

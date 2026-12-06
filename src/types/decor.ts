@@ -4,11 +4,17 @@ export type MaterialGroup = 'wall' | 'floor' | 'ceiling'
 
 export type FurnitureCategory = 'sofa' | 'table' | 'chair' | 'lamp' | 'cabinet' | 'bed'
 
-export type CameraPresetId = 'overview' | 'living' | 'master' | 'bedrooms' | 'top'
+export type CameraPresetId = 'living' | 'overview' | 'master' | 'bedrooms' | 'top'
+
+export type ViewMode = 'orbit' | 'vr'
 
 export type WallDisplayMode = 'full' | 'cutaway'
 
-export type LightingPresetId = 'daylight' | 'warm' | 'studio'
+export type LightingPresetId = 'daylight' | 'warm' | 'night' | 'studio'
+
+export type CeilingLightStyle = 'linear-brass' | 'ring-halo' | 'molecular-globe' | 'track-minimal'
+
+export type DockTab = 'materials' | 'furniture' | 'lighting' | 'upload'
 
 export type TransformGizmoMode = 'off' | 'translate' | 'rotate'
 
@@ -41,6 +47,24 @@ export interface FurnitureTransform {
   rotationY: number
   scale: number
   hidden?: boolean
+}
+
+export interface CustomLightingState {
+  ceilingStyle: CeilingLightStyle
+  kelvin: number // 2700 ~ 5500
+  interiorBrightness: number // 0 ~ 1.8
+  sunBrightness: number // 0 ~ 1.6
+  coveLedOn: boolean
+  mainLightsOn: boolean
+  accentLampsOn: boolean
+}
+
+export interface VrPose {
+  x: number
+  z: number
+  eyeHeight: number // 1.60 站姿 / 1.15 坐姿
+  yaw: number // 弧度
+  pitch: number // 弧度
 }
 
 export interface MaterialAsset {

@@ -220,6 +220,33 @@ select:focus-visible,
   color: var(--color-accent-contrast);
 }
 
+.btn--vr {
+  background-color: var(--color-surface);
+  border-color: var(--color-accent-border);
+  color: var(--color-accent);
+  font-weight: 600;
+}
+
+.btn--vr:hover:not(:disabled) {
+  background-color: var(--color-accent-tint);
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+.btn--vr.is-active {
+  background-color: var(--color-accent);
+  border-color: var(--color-accent);
+  color: var(--color-accent-contrast);
+}
+
+.canvas-stage.is-vr {
+  cursor: grab;
+}
+
+.canvas-stage.is-vr:active {
+  cursor: grabbing;
+}
+
 .btn--subtle {
   height: 32px;
   padding: 0 10px;
@@ -274,6 +301,292 @@ select:focus-visible,
   padding: var(--space-3) var(--space-4);
   border-bottom: 1px solid var(--color-border);
   background-color: var(--color-surface-solid);
+}
+
+/* 四栏工作室顶部分类标签 */
+.dock__tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+  background-color: var(--color-surface-solid);
+}
+
+.dock-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 36px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background-color: transparent;
+  color: var(--color-ink-muted);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-micro) var(--ease-out),
+    border-color var(--dur-micro) var(--ease-out),
+    color var(--dur-micro) var(--ease-out);
+}
+
+.dock-tab:hover {
+  background-color: var(--color-surface-subtle);
+  color: var(--color-ink);
+}
+
+.dock-tab.is-active {
+  background-color: var(--color-accent-tint);
+  border-color: var(--color-accent-border);
+  color: var(--color-accent);
+  font-weight: 600;
+}
+
+.drag-tip-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-accent-border);
+  background-color: var(--color-accent-tint);
+  color: var(--color-accent);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.drag-tip-banner svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* 灯光面板样式 */
+.lighting-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.lighting-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background-color: var(--color-surface-solid);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color var(--dur-micro) var(--ease-out),
+    background-color var(--dur-micro) var(--ease-out);
+}
+
+.lighting-card:hover {
+  border-color: var(--color-border-strong);
+  background-color: var(--color-surface-subtle);
+}
+
+.lighting-card.is-selected {
+  border-color: var(--color-accent);
+  background-color: var(--color-accent-tint);
+}
+
+.lighting-card__dot {
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-border-strong);
+  flex-shrink: 0;
+}
+
+.lighting-card__text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.lighting-card__title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
+.lighting-card__desc {
+  font-size: 11px;
+  color: var(--color-ink-soft);
+}
+
+.fixture-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background-color: var(--color-surface-solid);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color var(--dur-micro) var(--ease-out),
+    background-color var(--dur-micro) var(--ease-out);
+}
+
+.fixture-card:hover {
+  border-color: var(--color-border-strong);
+  background-color: var(--color-surface-subtle);
+}
+
+.fixture-card.is-selected {
+  border-color: var(--color-accent);
+  background-color: var(--color-accent-tint);
+}
+
+.fixture-card__title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
+.fixture-card__desc {
+  font-size: 11px;
+  color: var(--color-ink-soft);
+  line-height: 1.35;
+}
+
+.kelvin-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-border);
+  background-color: var(--color-surface-solid);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--color-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.kelvin-pill__dot {
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-border-strong);
+}
+
+.switch-list {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background-color: var(--color-surface-solid);
+  overflow: hidden;
+}
+
+.switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--color-border);
+  background-color: transparent;
+  text-align: left;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--color-ink);
+  cursor: pointer;
+  transition: background-color var(--dur-micro) var(--ease-out);
+}
+
+.switch-row:last-child {
+  border-bottom: 0;
+}
+
+.switch-row:hover {
+  background-color: var(--color-surface-subtle);
+}
+
+.switch-track {
+  position: relative;
+  width: 36px;
+  height: 20px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-border-strong);
+  flex-shrink: 0;
+  transition: background-color var(--dur-micro) var(--ease-out);
+}
+
+.switch-row.is-on .switch-track {
+  background-color: var(--color-accent);
+}
+
+.switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-surface-solid);
+  box-shadow: var(--shadow-chip);
+  transition: transform var(--dur-micro) var(--ease-out);
+}
+
+.switch-row.is-on .switch-thumb {
+  transform: translateX(16px);
+}
+
+/* 可折叠高级选项区 */
+.pro-disclosure {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background-color: var(--color-surface-subtle);
+  overflow: hidden;
+}
+
+.pro-disclosure__summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 10px 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--color-ink-muted);
+  cursor: pointer;
+  list-style: none;
+}
+
+.pro-disclosure__summary::-webkit-details-marker {
+  display: none;
+}
+
+.pro-disclosure__summary:hover {
+  color: var(--color-ink);
+}
+
+.pro-disclosure__meta {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--color-ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.pro-disclosure__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: 0 12px 12px;
+  border-top: 1px solid var(--color-border);
+  padding-top: 10px;
 }
 
 .dock__selector-row {
@@ -1055,11 +1368,285 @@ select:focus-visible,
   font-variant-numeric: tabular-nums;
 }
 
+/* 底部选中家具悬浮快捷栏 */
+.quick-bar {
+  position: fixed;
+  left: 50%;
+  bottom: var(--space-4);
+  transform: translateX(-50%);
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 8px;
+  max-width: calc(100vw - 32px);
+  padding: 7px 12px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--color-border-strong);
+  background-color: var(--color-surface);
+  box-shadow: var(--shadow-panel);
+  backdrop-filter: blur(16px);
+  overflow-x: auto;
+}
+
+.quick-bar--vr {
+  bottom: 108px;
+}
+
+@media (min-width: 1121px) {
+  .quick-bar--dock-open {
+    left: calc(50% - 186px);
+    max-width: calc(100vw - 404px);
+  }
+}
+
+.quick-bar__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-accent);
+  white-space: nowrap;
+}
+
+.quick-bar__name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
+.quick-bar__tip {
+  font-size: 11.5px;
+  color: var(--color-ink-soft);
+}
+
+.quick-bar__sep {
+  width: 1px;
+  height: 20px;
+  background-color: var(--color-border);
+  flex-shrink: 0;
+}
+
+.quick-bar__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.quick-bar__scale {
+  min-width: 38px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.quick-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
+  background-color: var(--color-surface-solid);
+  color: var(--color-ink);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-micro) var(--ease-out),
+    border-color var(--dur-micro) var(--ease-out),
+    color var(--dur-micro) var(--ease-out);
+}
+
+.quick-btn:hover:not(:disabled) {
+  background-color: var(--color-surface-hover);
+  border-color: var(--color-border-strong);
+}
+
+.quick-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.quick-btn.is-active {
+  background-color: var(--color-accent);
+  border-color: var(--color-accent);
+  color: var(--color-accent-contrast);
+}
+
+.quick-btn--icon {
+  width: 28px;
+  padding: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.quick-btn--close {
+  width: 28px;
+  padding: 0;
+  color: var(--color-ink-muted);
+}
+
+/* VR 漫游左下角户型雷达小地图 */
+.vr-minimap {
+  position: fixed;
+  left: var(--space-4);
+  bottom: var(--space-4);
+  z-index: 22;
+  width: 158px;
+  padding: 8px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--color-border-strong);
+  background-color: var(--color-surface);
+  box-shadow: var(--shadow-panel);
+  backdrop-filter: blur(14px);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.vr-minimap__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
+.vr-minimap__hint {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--color-accent);
+}
+
+.vr-minimap__svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  border-radius: var(--radius-sm);
+  cursor: crosshair;
+}
+
+/* VR 漫游底部房间直达与姿态控制条 */
+.vr-hud {
+  position: fixed;
+  left: 50%;
+  bottom: var(--space-4);
+  transform: translateX(-50%);
+  z-index: 22;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  max-width: calc(100vw - 380px);
+  padding: 9px 12px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--color-border-strong);
+  background-color: var(--color-surface);
+  box-shadow: var(--shadow-panel);
+  backdrop-filter: blur(16px);
+}
+
+.vr-hud__rooms {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 5px;
+}
+
+.vr-pill {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-border);
+  background-color: var(--color-surface-solid);
+  color: var(--color-ink-muted);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-micro) var(--ease-out),
+    border-color var(--dur-micro) var(--ease-out),
+    color var(--dur-micro) var(--ease-out);
+}
+
+.vr-pill:hover {
+  background-color: var(--color-surface-subtle);
+  color: var(--color-ink);
+}
+
+.vr-pill.is-active {
+  background-color: var(--color-accent);
+  border-color: var(--color-accent);
+  color: var(--color-accent-contrast);
+  font-weight: 600;
+}
+
+.vr-hud__tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.vr-seg {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
+  background-color: var(--color-surface-subtle);
+}
+
+.vr-seg__btn {
+  height: 26px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 4px;
+  background-color: transparent;
+  color: var(--color-ink-muted);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out);
+}
+
+.vr-seg__btn.is-active {
+  background-color: var(--color-surface-solid);
+  color: var(--color-ink);
+  font-weight: 600;
+  box-shadow: var(--shadow-chip);
+}
+
+.vr-exit-btn {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border-strong);
+  background-color: var(--color-ink);
+  color: var(--color-surface-solid);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity var(--dur-micro) var(--ease-out);
+}
+
+.vr-exit-btn:hover {
+  opacity: 0.88;
+}
+
 /* 轻量状态提示 */
 .toast {
   position: fixed;
   left: 50%;
-  bottom: var(--space-5);
+  top: 68px;
   transform: translateX(-50%);
   z-index: 40;
   display: inline-flex;
@@ -1119,10 +1706,19 @@ select:focus-visible,
 @media (prefers-reduced-motion: reduce) {
   .btn,
   .dock,
+  .dock-tab,
   .segmented__btn,
   .selector-chip,
   .swatch-card,
   .furniture-card,
+  .lighting-card,
+  .fixture-card,
+  .switch-row,
+  .switch-track,
+  .switch-thumb,
+  .quick-btn,
+  .vr-pill,
+  .vr-seg__btn,
   .dropzone,
   .session-thumb-btn,
   .overview-row {

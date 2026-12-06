@@ -1,12 +1,14 @@
 import { TransformControls } from '@react-three/drei'
-import type { ThreeEvent } from '@react-three/fiber'
+import { type ThreeEvent, useThree } from '@react-three/fiber'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { APARTMENT_DIMENSIONS } from '../catalog/floorPlan'
 import { getFurnitureOrFallback } from '../catalog/furniture'
 import { getDefaultFurnitureTransform, useDecorStore } from '../store/useDecorStore'
 import type { Anchor, UploadedImage } from '../types/decor'
+import { kelvinToHex } from '../utils/colorTemp'
 import { popPointerCursor, pushPointerCursor } from './cursorManager'
+import { enhanceModelMaterialsWithMicroPbr } from './furniturePbrMaps'
 import { LabelSprite } from './LabelSprite'
 import { ProceduralFurniture } from './ProceduralFurniture'
 import {
@@ -19,6 +21,7 @@ const REPLACEABLE_MATERIAL_PATTERN = /fabric|wood|body/i
 const textureLoader = new THREE.TextureLoader()
 const MAX_X = APARTMENT_DIMENSIONS.width / 2 - 0.2
 const MAX_Z = APARTMENT_DIMENSIONS.depth / 2 - 0.2
+const FLOOR_PLANE = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)
 
 interface OriginalMaterialSnapshot {
   map: THREE.Texture | null
@@ -117,6 +120,7 @@ function ImageBillboard({
 }
 
 export function FurnitureSlot({ anchor }: { anchor: Anchor }) {
+  const { camera, gl } = useThree()
   const furnitureId = useDecorStore((s) => s.furnitureChoice[anchor.id])
   const customTransform = useDecorStore((s) => s.furnitureTransforms[anchor.id])
   const uploadId = useDecorStore((s) => s.furnitureUpload[anchor.id])
@@ -125,10 +129,13 @@ export function FurnitureSlot({ anchor }: { anchor: Anchor }) {
   const selected = useDecorStore((s) => s.selected)
   const transformMode = useDecorStore((s) => s.transformMode)
   const snapToGrid = useDecorStore((s) => s.snapToGrid)
+  const customLighting = useDecorStore((s) => s.customLighting)
+  const draggingFurnitureId = useDecorStore((s) => s.draggingFurnitureId)
 
   const selectFurniture = useDecorStore((s) => s.selectFurniture)
   const setFurnitureTransform = useDecorStore((s) => s.setFurnitureTransform)
   const setGizmoDragging = useDecorStore((s) => s.setGizmoDragging)
+  const setDraggingFurnitureId = useDecorStore((s) => s.setDraggingFurnitureId)
   const setFurnitureTextureReport = useDecorStore((s) => s.setFurnitureTextureReport)
   const setFurnitureModelReport = useDecorStore((s) => s.setFurnitureModelReport)
 
@@ -138,6 +145,7 @@ export function FurnitureSlot({ anchor }: { anchor: Anchor }) {
   )
 
   const isSelected = selected?.kind === 'furniture' && selected.anchorId === anchor.id
+  const isDirectDragging = draggingFurnitureId === anchor.id
   const [hovered, setHovered] = useState(false)
   const [billboardMode, setBillboardMode] = useState(false)
   const [uploadTexture, setUploadTexture] = useState<THREE.Texture | null>(null)
@@ -150,12 +158,60 @@ export function FurnitureSlot({ anchor }: { anchor: Anchor }) {
 
   const activeGlbUrl = customGlb?.url ?? asset.modelUrl
   const gltf = useOptionalGltf(activeGlbUrl)
-  const glbInstance = useMemo(
-    () => (gltf ? cloneSceneWithUniqueMaterials(gltf.scene) : null),
-    [gltf]
-  )
+  const glbInstance = useMemo(() => {
+    if (!gltf) return null
+    const cloned = cloneSceneWithUniqueMaterials(gltf.scene)
+    enhanceModelMaterialsWithMicroPbr(cloned)
+    return cloned
+  }, [gltf])
 
   const modelGroupRef = useRef<THREE.Group>(null)
+  const dragCleanupRef = useRef<(() => void) | null>(null)
+
+  useEffect(() => {
+    return () => {
+      dragCleanupRef.current?.()
+    }
+  }, [])
+
+  // 响应灯光面板开关与色温，同步落地灯与床头台灯发光强度
+  useEffect(() => {
+    const group = modelGroupRef.current
+    if (!group) return
+    const lightHex = kelvinToHex(customLighting.kelvin)
+    const on = customLighting.accentLampsOn
+    const boost = customLighting.interiorBrightness
+
+    group.traverse((node) => {
+      if (!(node instanceof THREE.Mesh)) return
+      const meshLower = (node.name || '').toLowerCase()
+      const mats = Array.isArray(node.material) ? node.material : [node.material]
+      for (const mat of mats) {
+        if (!(mat instanceof THREE.MeshStandardMaterial)) continue
+        const mLower = (mat.name || '').toLowerCase()
+        const isBulb = mLower.includes('bulb') || meshLower.includes('bulb')
+        const isShade =
+          mLower.includes('shade') ||
+          meshLower.includes('shade') ||
+          meshLower.includes('papertube')
+        if (!isBulb && !isShade) continue
+
+        if (mat.userData.__origEmissiveIntensity === undefined) {
+          mat.userData.__origEmissiveIntensity = mat.emissiveIntensity || (isBulb ? 2.5 : 0.85)
+        }
+        const baseIntensity = mat.userData.__origEmissiveIntensity as number
+        mat.emissive.set(lightHex)
+        mat.emissiveIntensity = on ? baseIntensity * Math.max(0.35, boost) : 0
+        mat.toneMapped = !on || mat.emissiveIntensity < 0.8
+        mat.needsUpdate = true
+      }
+    })
+  }, [
+    customLighting.accentLampsOn,
+    customLighting.interiorBrightness,
+    customLighting.kelvin,
+    glbInstance,
+  ])
 
   // 汇报已加载 GLB 的网格与材质命名，便于 Blender 导出排查
   useEffect(() => {
@@ -274,6 +330,76 @@ export function FurnitureSlot({ anchor }: { anchor: Anchor }) {
     })
   }, [anchor.id, asset.id, glbInstance, setFurnitureTextureReport, upload, uploadTexture])
 
+  /**
+   * 选中后直接在地面平面按住拖动家具，无需先切移动模式
+   */
+  const handlePointerDown = (e: ThreeEvent<PointerEvent>) => {
+    if (e.button !== 0) return
+    if (!isSelected || transformMode !== 'off' || !slotGroup) return
+
+    const hitStart = new THREE.Vector3()
+    if (!e.ray.intersectPlane(FLOOR_PLANE, hitStart)) return
+
+    e.stopPropagation()
+    const offsetX = slotGroup.position.x - hitStart.x
+    const offsetZ = slotGroup.position.z - hitStart.z
+    const startClientX = e.clientX
+    const startClientY = e.clientY
+    const raycaster = new THREE.Raycaster()
+    const ndc = new THREE.Vector2()
+    const hitNow = new THREE.Vector3()
+    let moved = false
+
+    setDraggingFurnitureId(anchor.id)
+    document.body.style.cursor = 'grabbing'
+
+    const onPointerMove = (ev: PointerEvent) => {
+      if (!moved && Math.hypot(ev.clientX - startClientX, ev.clientY - startClientY) < 4) {
+        return
+      }
+      moved = true
+      const rect = gl.domElement.getBoundingClientRect()
+      ndc.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1
+      ndc.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1
+      raycaster.setFromCamera(ndc, camera)
+      if (!raycaster.ray.intersectPlane(FLOOR_PLANE, hitNow)) return
+
+      let nx = hitNow.x + offsetX
+      let nz = hitNow.z + offsetZ
+      if (snapToGrid) {
+        nx = Math.round(nx / 0.05) * 0.05
+        nz = Math.round(nz / 0.05) * 0.05
+      }
+      nx = Math.min(MAX_X, Math.max(-MAX_X, nx))
+      nz = Math.min(MAX_Z, Math.max(-MAX_Z, nz))
+      slotGroup.position.set(nx, 0, nz)
+    }
+
+    const cleanup = () => {
+      window.removeEventListener('pointermove', onPointerMove)
+      window.removeEventListener('pointerup', onPointerUp)
+      window.removeEventListener('pointercancel', onPointerUp)
+      dragCleanupRef.current = null
+      document.body.style.cursor = ''
+    }
+
+    const onPointerUp = () => {
+      cleanup()
+      setDraggingFurnitureId(null)
+      if (moved) {
+        setFurnitureTransform(anchor.id, {
+          x: slotGroup.position.x,
+          z: slotGroup.position.z,
+        })
+      }
+    }
+
+    dragCleanupRef.current = cleanup
+    window.addEventListener('pointermove', onPointerMove)
+    window.addEventListener('pointerup', onPointerUp)
+    window.addEventListener('pointercancel', onPointerUp)
+  }
+
   const handleClick = (e: ThreeEvent<MouseEvent>) => {
     if (e.delta > 5) return
     e.stopPropagation()
@@ -299,7 +425,7 @@ export function FurnitureSlot({ anchor }: { anchor: Anchor }) {
   const showGizmo = isSelected && transformMode !== 'off' && Boolean(slotGroup)
   const compactBedScale: [number, number, number] =
     (anchor.id === 'guestBed1' || anchor.id === 'guestBed2') && asset.category === 'bed' && glbInstance
-      ? [0.83, 1, 0.95]
+      ? [0.76, 0.94, 0.9]
       : [1, 1, 1]
 
   return (
@@ -310,6 +436,7 @@ export function FurnitureSlot({ anchor }: { anchor: Anchor }) {
         position={[transform.x, 0, transform.z]}
         rotation={[0, transform.rotationY, 0]}
         scale={[transform.scale, transform.scale, transform.scale]}
+        onPointerDown={handlePointerDown}
         onClick={handleClick}
         onPointerOver={handlePointerOver}
         onPointerOut={handlePointerOut}
@@ -331,24 +458,42 @@ export function FurnitureSlot({ anchor }: { anchor: Anchor }) {
         )}
 
         {(isSelected || hovered) && (
-          <mesh position={[0, 0.008, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-            <ringGeometry
-              args={[
-                anchor.footprintRadius - (isSelected ? 0.036 : 0.022),
-                anchor.footprintRadius,
-                64,
-              ]}
-            />
-            <meshBasicMaterial
-              color={isSelected ? '#b55635' : '#7b6f64'}
-              transparent
-              opacity={isSelected ? 0.85 : 0.4}
-            />
-          </mesh>
+          <group position={[0, 0.01, 0]}>
+            <mesh rotation={[-Math.PI / 2, 0, 0]}>
+              <ringGeometry
+                args={[
+                  anchor.footprintRadius - (isSelected ? 0.042 : 0.022),
+                  anchor.footprintRadius,
+                  64,
+                ]}
+              />
+              <meshBasicMaterial
+                color={isDirectDragging ? '#d9693b' : isSelected ? '#b55635' : '#7b6f64'}
+                transparent
+                opacity={isDirectDragging ? 0.96 : isSelected ? 0.85 : 0.4}
+              />
+            </mesh>
+            {/* 选中时地面四向拖动方向提示小箭头 */}
+            {isSelected &&
+              [0, Math.PI / 2, Math.PI, -Math.PI / 2].map((ang) => (
+                <mesh
+                  key={ang}
+                  position={[
+                    Math.cos(ang) * (anchor.footprintRadius + 0.09),
+                    0.004,
+                    Math.sin(ang) * (anchor.footprintRadius + 0.09),
+                  ]}
+                  rotation={[-Math.PI / 2, 0, -ang + Math.PI / 2]}
+                >
+                  <circleGeometry args={[0.045, 3]} />
+                  <meshBasicMaterial color="#b55635" transparent opacity={0.85} />
+                </mesh>
+              ))}
+          </group>
         )}
       </group>
 
-      {/* 地面锁定型 3D 交互控制杆：移动仅限 X/Z 平面，旋转仅限 Y 轴 */}
+      {/* 可选精确 3D 旋转/三轴控制柄（点击悬浮栏「自由旋转」或按 E 启用） */}
       {showGizmo && slotGroup && (
         <TransformControls
           object={slotGroup}
@@ -361,7 +506,6 @@ export function FurnitureSlot({ anchor }: { anchor: Anchor }) {
           rotationSnap={snapToGrid ? Math.PI / 12 : null}
           onMouseDown={() => setGizmoDragging(true)}
           onObjectChange={() => {
-            // 严格贴地并限制在户型轮廓范围内
             slotGroup.position.y = 0
             slotGroup.position.x = Math.min(MAX_X, Math.max(-MAX_X, slotGroup.position.x))
             slotGroup.position.z = Math.min(MAX_Z, Math.max(-MAX_Z, slotGroup.position.z))

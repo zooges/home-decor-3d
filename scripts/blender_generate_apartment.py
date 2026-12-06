@@ -1,16 +1,23 @@
 """
-栖室 (home-decor-3d) — 高精度 1:1 真实户型 Blender 自动建模与 Draco 导出脚本
+栖室 (home-decor-3d) — 高精度 1:1 真实户型精装 Blender 建模与 Draco 导出脚本
 依据户型图 IMG_8898.jpg（10.13m × 11.67m，层高 2.80m，单位：米）
 
-运行命令（自动输出可编辑 .blend 源文件及完整层高/矮墙剖视两套 Draco .glb）：
+包含全屋精装要素：
+- 可替换表面（严格命名）：Wall、Floor、BedroomFloor、WetFloor、Ceiling
+- 建筑细部：75mm 倒角踢脚线、双眼皮吊顶边槽 + 3000K 隐藏灯带 + 无主灯防眩射灯、实木门套与执手门扇
+- 全屋定制固装：主卧/次卧1/次卧2 一门到顶通顶衣柜、L型带吊柜橱柜与鹅颈龙头、双卫台盆圆镜淋浴花洒、阳台洗烘机柜
+- 精装软装氛围：客厅与主卧大幅羊毛编织地毯、南向全高褶皱落地窗帘（朝室内单面渲染，外侧鸟瞰不遮挡）、餐厅线性黄铜吊灯、大型陶盆绿植与极简装饰画
+
+运行命令：
   /Applications/Blender.app/Contents/MacOS/Blender --background --python scripts/blender_generate_apartment.py
 """
 
 import math
 import os
+import time
 import bpy
 import bmesh
-from mathutils import Vector, Matrix
+from mathutils import Vector, Matrix, Euler
 
 WIDTH = 10.13
 DEPTH = 11.67
@@ -20,22 +27,20 @@ TILE_UNIT = 2.80
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MODELS_DIR = os.path.join(PROJECT_ROOT, "public", "models")
+TEXTURES_DIR = os.path.join(PROJECT_ROOT, "public", "textures")
 BLENDER_DIR = os.path.join(PROJECT_ROOT, "blender")
 
 
 def bp_to_bl(bp_x: float, bp_z: float, h: float = 0.0) -> Vector:
-    """户型坐标（西北角原点，X向东，Z向南）-> Blender坐标（中心原点，X向东，Y向北，Z向上）"""
     return Vector((bp_x - WIDTH / 2.0, DEPTH / 2.0 - bp_z, h))
 
 
+def srgb_to_lin(c: float) -> float:
+    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+
 def clear_scene():
-    bpy.ops.object.select_all(action="SELECT")
-    bpy.ops.object.delete(use_global=False)
-    for col in list(bpy.data.collections):
-        bpy.data.collections.remove(col)
-    for block in (bpy.data.meshes, bpy.data.materials, bpy.data.curves):
-        for item in list(block):
-            block.remove(item)
+    bpy.ops.wm.read_factory_settings(use_empty=True)
 
 
 def setup_units():
@@ -43,6 +48,10 @@ def setup_units():
     scene.unit_settings.system = "METRIC"
     scene.unit_settings.scale_length = 1.0
     scene.unit_settings.length_unit = "METERS"
+    scene.render.engine = "CYCLES"
+    scene.cycles.device = "CPU"
+    if scene.world is None:
+        scene.world = bpy.data.worlds.new("ApartmentWorld")
 
 
 def ensure_collection(name: str):
@@ -53,16 +62,14 @@ def ensure_collection(name: str):
     return col
 
 
-def srgb_to_lin(c: float) -> float:
-    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
-
-
 def make_material(
     name: str,
     rgba,
     roughness: float = 0.75,
     metallic: float = 0.0,
     alpha: float = 1.0,
+    emission=None,
+    emission_strength: float = 0.0,
 ):
     mat = bpy.data.materials.new(name=name)
     if mat.node_tree is None:
@@ -77,11 +84,14 @@ def make_material(
             bsdf.inputs["Alpha"].default_value = alpha
             if hasattr(mat, "blend_method"):
                 mat.blend_method = "BLEND"
+        if emission is not None and "Emission Color" in bsdf.inputs:
+            lin_em = (srgb_to_lin(emission[0]), srgb_to_lin(emission[1]), srgb_to_lin(emission[2]), 1.0)
+            bsdf.inputs["Emission Color"].default_value = lin_em
+            bsdf.inputs["Emission Strength"].default_value = emission_strength
     return mat
 
 
 def add_quad_meter_uv(bm, p0, p1, p2, p3, u0, v0, u1, v1):
-    """按逆时针顺序添加单面四边形并写入米制 UV"""
     uv_layer = bm.loops.layers.uv.verify()
     verts = [bm.verts.new(p) for p in (p0, p1, p2, p3)]
     face = bm.faces.new(verts)
@@ -92,7 +102,6 @@ def add_quad_meter_uv(bm, p0, p1, p2, p3, u0, v0, u1, v1):
 
 
 def add_box_mesh(bm, x1, y1, z1, x2, y2, z2, bevel_width: float = 0.0):
-    """在 BMesh 内添加实心轴对齐盒子并自动赋予世界米制 UV"""
     lx1, lx2 = min(x1, x2), max(x1, x2)
     ly1, ly2 = min(y1, y2), max(y1, y2)
     lz1, lz2 = min(z1, z2), max(z1, z2)
@@ -111,26 +120,26 @@ def add_box_mesh(bm, x1, y1, z1, x2, y2, z2, bevel_width: float = 0.0):
         bmesh.ops.bevel(
             bm,
             geom=edges,
-            offset=bevel_width,
+            offset=min(bevel_width, min(sx, sy, sz) * 0.42),
             segments=2,
             affect="EDGES",
             clamp_overlap=True,
         )
 
 
-def apply_meter_box_uv(bm):
+def apply_meter_box_uv(bm, tile_scale: float = TILE_UNIT):
     uv_layer = bm.loops.layers.uv.verify()
-    bm.faces.ensure_lookup_table()
+    bm.normal_update()
     for face in bm.faces:
         n = face.normal
         for loop in face.loops:
             co = loop.vert.co
             if abs(n.z) > 0.7:
-                u, v = (co.x + WIDTH / 2.0) / TILE_UNIT, (DEPTH / 2.0 - co.y) / TILE_UNIT
+                u, v = (co.x + WIDTH / 2.0) / tile_scale, (DEPTH / 2.0 - co.y) / tile_scale
             elif abs(n.x) > 0.7:
-                u, v = (DEPTH / 2.0 - co.y) / TILE_UNIT, co.z / TILE_UNIT
+                u, v = (DEPTH / 2.0 - co.y) / tile_scale, co.z / tile_scale
             else:
-                u, v = (co.x + WIDTH / 2.0) / TILE_UNIT, co.z / TILE_UNIT
+                u, v = (co.x + WIDTH / 2.0) / tile_scale, co.z / tile_scale
             loop[uv_layer].uv = (u, v)
 
 
@@ -170,12 +179,6 @@ def build_floor_object(name, zones, material, collection, z_level=0.0, flip=Fals
 
 
 def build_walls_and_details(wall_height: float, is_full: bool, mats, arch_col):
-    """
-    核心墙体建模：
-    - 外墙室内侧生成严格朝内的单面网格（Three.js FrontSide 背面自动剔除，任何视角旋转不挡视线）
-    - 内隔墙生成双面饰面 + 门洞内侧收口 + 独立哑光石材顶面盖板
-    - 同步生成 75mm 倒角踢脚线、窗框窗台玻璃、精装门套与微开实木门扇
-    """
     bm_wall = bmesh.new()
     bm_top_cap = bmesh.new()
     bm_baseboard = bmesh.new()
@@ -187,8 +190,6 @@ def build_walls_and_details(wall_height: float, is_full: bool, mats, arch_col):
     bm_brass = bmesh.new()
     bm_entry_door = bmesh.new()
 
-    # (id, x1, z1, x2, z2, thickness, kind, inward_bp_normal, openings)
-    # opening: (type, start, end, bottom, top, extra_tag)
     walls_spec = [
         ("ext-west", 0.0, 0.0, 0.0, 11.67, 0.18, "ext", (1, 0), [("door", 1.98, 2.94, 0.0, 2.15, "entry")]),
         ("ext-kitchen-north", 0.0, 0.0, 2.96, 0.0, 0.18, "ext", (0, 1), [("window", 0.88, 2.08, 0.96, 2.24, "")]),
@@ -239,14 +240,6 @@ def build_walls_and_details(wall_height: float, is_full: bool, mats, arch_col):
     ]
 
     def add_vertical_face_on_wall(bm, is_horiz, fixed_coord, s0, s1, h0, h1, face_normal_sign):
-        """
-        is_horiz=True: 墙沿 bpX 方向延伸，固定 bpZ = fixed_coord
-          face_normal_sign = +1 -> 法线朝南 (+bpZ, Blender -Y)
-          face_normal_sign = -1 -> 法线朝北 (-bpZ, Blender +Y)
-        is_horiz=False: 墙沿 bpZ 方向延伸，固定 bpX = fixed_coord
-          face_normal_sign = +1 -> 法线朝东 (+bpX, Blender +X)
-          face_normal_sign = -1 -> 法线朝西 (-bpX, Blender -X)
-        """
         u0, u1 = s0 / TILE_UNIT, s1 / TILE_UNIT
         v0, v1 = h0 / TILE_UNIT, h1 / TILE_UNIT
         if is_horiz:
@@ -255,10 +248,8 @@ def build_walls_and_details(wall_height: float, is_full: bool, mats, arch_col):
             p_b1 = bp_to_bl(s1, fixed_coord, h1)
             p_a1 = bp_to_bl(s0, fixed_coord, h1)
             if face_normal_sign > 0:
-                # 朝南 (-Y): (a0 -> b0 -> b1 -> a1) 叉乘 (+X)x(+Z) = -Y ✅
                 add_quad_meter_uv(bm, p_a0, p_b0, p_b1, p_a1, u0, v0, u1, v1)
             else:
-                # 朝北 (+Y): 反向绕序
                 add_quad_meter_uv(bm, p_b0, p_a0, p_a1, p_b1, u1, v0, u0, v1)
         else:
             p_a0 = bp_to_bl(fixed_coord, s0, h0)
@@ -266,10 +257,8 @@ def build_walls_and_details(wall_height: float, is_full: bool, mats, arch_col):
             p_b1 = bp_to_bl(fixed_coord, s1, h1)
             p_a1 = bp_to_bl(fixed_coord, s0, h1)
             if face_normal_sign > 0:
-                # 朝东 (+X): p_b0 -> p_a0 是 +Y 方向，(+Y)x(+Z) = +X ✅
                 add_quad_meter_uv(bm, p_b0, p_a0, p_a1, p_b1, u1, v0, u0, v1)
             else:
-                # 朝西 (-X): p_a0 -> p_b0 是 -Y 方向，(-Y)x(+Z) = -X ✅
                 add_quad_meter_uv(bm, p_a0, p_b0, p_b1, p_a1, u0, v0, u1, v1)
 
     for wall_id, x1, z1, x2, z2, thickness, kind, inward_n, openings in walls_spec:
@@ -280,9 +269,9 @@ def build_walls_and_details(wall_height: float, is_full: bool, mats, arch_col):
         half_t = thickness / 2.0
 
         sorted_ops = sorted(openings, key=lambda o: o[1])
-        pieces = []  # (abs_s0, abs_s1, h0, h1)
-        floor_runs = []  # 贴地墙段，用于铺设踢脚线
-        cap_runs = []  # 延伸至顶部的墙段，用于内墙顶帽
+        pieces = []
+        floor_runs = []
+        cap_runs = []
         cursor = 0.0
 
         for op_type, op_s, op_e, op_b, op_t, tag in sorted_ops:
@@ -304,15 +293,12 @@ def build_walls_and_details(wall_height: float, is_full: bool, mats, arch_col):
             floor_runs.append((base_start + cursor, base_start + length))
             cap_runs.append((base_start + cursor, base_start + length))
 
-        # 1) 生成主墙面
         if kind == "ext":
             sign = inward_n[1] if is_horiz else inward_n[0]
             face_c = fixed_c + sign * half_t
             for s0, s1, h0, h1 in pieces:
                 add_vertical_face_on_wall(bm_wall, is_horiz, face_c, s0, s1, h0, h1, sign)
-            # 外墙室内侧极简 75mm 踢脚线
-            bb_h = 0.075
-            bb_d = 0.012
+            bb_h, bb_d = 0.075, 0.012
             for s0, s1 in floor_runs:
                 if s1 - s0 < 0.08:
                     continue
@@ -327,7 +313,6 @@ def build_walls_and_details(wall_height: float, is_full: bool, mats, arch_col):
             for s0, s1, h0, h1 in pieces:
                 add_vertical_face_on_wall(bm_wall, is_horiz, fixed_c + half_t, s0, s1, h0, h1, +1)
                 add_vertical_face_on_wall(bm_wall, is_horiz, fixed_c - half_t, s0, s1, h0, h1, -1)
-            # 内墙端头封边与顶帽
             for s0, s1 in cap_runs:
                 if is_horiz:
                     p1 = bp_to_bl(s0, fixed_c + half_t, wall_height)
@@ -336,9 +321,7 @@ def build_walls_and_details(wall_height: float, is_full: bool, mats, arch_col):
                     p1 = bp_to_bl(fixed_c - half_t, s1, wall_height)
                     p2 = bp_to_bl(fixed_c + half_t, s0, wall_height + 0.008)
                 add_box_mesh(bm_top_cap, p1.x, p1.y, wall_height, p2.x, p2.y, wall_height + 0.008)
-            # 内墙双侧 75mm 踢脚线
-            bb_h = 0.075
-            bb_d = 0.012
+            bb_h, bb_d = 0.075, 0.012
             for s0, s1 in floor_runs:
                 if s1 - s0 < 0.08:
                     continue
@@ -352,10 +335,8 @@ def build_walls_and_details(wall_height: float, is_full: bool, mats, arch_col):
                         p2 = bp_to_bl(fc + side_sign * bb_d, s1, bb_h)
                     add_box_mesh(bm_baseboard, p1.x, p1.y, 0.0, p2.x, p2.y, bb_h, bevel_width=0.003)
 
-        # 2) 生成门窗细部
         for op_type, op_s, op_e, op_b, op_t, tag in sorted_ops:
-            abs_s = base_start + op_s
-            abs_e = base_start + op_e
+            abs_s, abs_e = base_start + op_s, base_start + op_e
             vis_top = min(op_t, wall_height)
             vis_bot = min(op_b, wall_height)
             if vis_top - vis_bot < 0.05:
@@ -363,16 +344,13 @@ def build_walls_and_details(wall_height: float, is_full: bool, mats, arch_col):
 
             if op_type == "window":
                 if tag == "south_pano":
-                    # 南向大阳台与主卧宽窗：低矮倒角橡木窗台 + 单面朝内玻璃，保证南向鸟瞰通透无遮挡
                     sill_c = fixed_c - half_t
                     p1 = bp_to_bl(abs_s - 0.02, sill_c - 0.05, vis_bot - 0.03)
                     p2 = bp_to_bl(abs_e + 0.02, sill_c + 0.04, vis_bot + 0.015)
                     add_box_mesh(bm_win_sill, p1.x, p1.y, vis_bot - 0.03, p2.x, p2.y, vis_bot + 0.015, bevel_width=0.004)
-                    # 朝北单面玻璃（从南侧鸟瞰自动隐形，从室内向南看可见柔和反光）
                     add_vertical_face_on_wall(bm_win_glass, True, sill_c + 0.02, abs_s, abs_e, vis_bot + 0.015, vis_top, -1)
                 else:
                     ft = thickness * 0.55
-                    # 倒角实木窗台板
                     if is_horiz:
                         p1 = bp_to_bl(abs_s - 0.03, fixed_c + half_t + 0.03, vis_bot - 0.02)
                         p2 = bp_to_bl(abs_e + 0.03, fixed_c - half_t - 0.01, vis_bot + 0.02)
@@ -381,7 +359,6 @@ def build_walls_and_details(wall_height: float, is_full: bool, mats, arch_col):
                         p2 = bp_to_bl(fixed_c + half_t + 0.01, abs_s - 0.03, vis_bot + 0.02)
                     add_box_mesh(bm_win_sill, p1.x, p1.y, vis_bot - 0.02, p2.x, p2.y, vis_bot + 0.02, bevel_width=0.005)
 
-                    # 铝合金深古铜边框（左、右、中梃、完整层高时的顶框）
                     def add_mullion(ms0, ms1, mh0, mh1):
                         if is_horiz:
                             q1 = bp_to_bl(ms0, fixed_c + ft / 2.0, mh0)
@@ -398,7 +375,6 @@ def build_walls_and_details(wall_height: float, is_full: bool, mats, arch_col):
                     if abs_e - abs_s > 1.1:
                         mid = (abs_s + abs_e) / 2.0
                         add_mullion(mid - 0.016, mid + 0.016, vis_bot + 0.02, vis_top)
-                    # 窗玻璃
                     if is_horiz:
                         g1 = bp_to_bl(abs_s + 0.04, fixed_c + 0.006, vis_bot + 0.02)
                         g2 = bp_to_bl(abs_e - 0.04, fixed_c - 0.006, vis_top - 0.02)
@@ -406,9 +382,7 @@ def build_walls_and_details(wall_height: float, is_full: bool, mats, arch_col):
                         g1 = bp_to_bl(fixed_c - 0.006, abs_e - 0.04, vis_bot + 0.02)
                         g2 = bp_to_bl(fixed_c + 0.006, abs_s + 0.04, vis_top - 0.02)
                     add_box_mesh(bm_win_glass, g1.x, g1.y, vis_bot + 0.02, g2.x, g2.y, vis_top - 0.02)
-
             else:
-                # 门洞 / 垭口倒角实木门套
                 jt = thickness + 0.026
                 target_frame_bm = bm_entry_door if tag == "entry" else bm_door_frame
 
@@ -425,44 +399,32 @@ def build_walls_and_details(wall_height: float, is_full: bool, mats, arch_col):
                 add_jamb(abs_e - 0.04, abs_e, 0.0, vis_top)
                 if wall_height >= op_t - 0.02:
                     add_jamb(abs_s, abs_e, vis_top - 0.04, vis_top)
-
-                # 入户防盗门门板（单面朝室内）
                 if tag == "entry":
                     add_vertical_face_on_wall(bm_entry_door, False, fixed_c + half_t - 0.01, abs_s + 0.04, abs_e - 0.04, 0.0, vis_top - 0.04, +1)
-
-                # 室内微开实木门扇 + 黄铜拉手（仅完整层高模式显示，避免矮墙截断门扇显得突兀）
                 if is_full and tag in ("ajar_north", "ajar_east"):
                     door_w = (abs_e - abs_s) - 0.085
                     door_h = vis_top - 0.045
                     door_t = 0.042
                     angle = math.radians(26)
                     if tag == "ajar_north":
-                        # 铰链位于西侧门套 (abs_s + 0.04, fixed_c)，向北室内推开 26°
                         hinge = bp_to_bl(abs_s + 0.04, fixed_c, 0.0)
                         res = bmesh.ops.create_cube(bm_door_leaf, size=1.0)
                         verts = res["verts"]
-                        m_local = (
-                            Matrix.Translation((door_w / 2.0, door_t / 2.0, door_h / 2.0))
-                            @ Matrix.Diagonal((door_w, door_t, door_h, 1.0))
-                        )
-                        m_world = Matrix.Translation(hinge) @ Matrix.Rotation(angle, 4, "Z") @ m_local
-                        bmesh.ops.transform(bm_door_leaf, matrix=m_world, verts=verts)
-                        # 黄铜门把手
+                        m_local = Matrix.Translation((door_w / 2.0, door_t / 2.0, door_h / 2.0)) @ Matrix.Diagonal((door_w, door_t, door_h, 1.0))
+                        bmesh.ops.transform(bm_door_leaf, matrix=Matrix.Translation(hinge) @ Matrix.Rotation(angle, 4, "Z") @ m_local, verts=verts)
                         h_pos = Matrix.Translation(hinge) @ Matrix.Rotation(angle, 4, "Z") @ Vector((door_w - 0.09, door_t + 0.03, 1.02))
                         add_box_mesh(bm_brass, h_pos.x - 0.06, h_pos.y - 0.015, h_pos.z - 0.012, h_pos.x + 0.02, h_pos.y + 0.015, h_pos.z + 0.012, bevel_width=0.003)
                     elif tag == "ajar_east":
-                        # 铰链位于北侧门套 (fixed_c, abs_s + 0.04)，向东主卫内推开 26°
                         hinge = bp_to_bl(fixed_c, abs_s + 0.04, 0.0)
                         res = bmesh.ops.create_cube(bm_door_leaf, size=1.0)
                         verts = res["verts"]
-                        m_local = (
-                            Matrix.Translation((door_t / 2.0, -door_w / 2.0, door_h / 2.0))
-                            @ Matrix.Diagonal((door_t, door_w, door_h, 1.0))
-                        )
-                        m_world = Matrix.Translation(hinge) @ Matrix.Rotation(angle, 4, "Z") @ m_local
-                        bmesh.ops.transform(bm_door_leaf, matrix=m_world, verts=verts)
+                        m_local = Matrix.Translation((door_t / 2.0, -door_w / 2.0, door_h / 2.0)) @ Matrix.Diagonal((door_t, door_w, door_h, 1.0))
+                        bmesh.ops.transform(bm_door_leaf, matrix=Matrix.Translation(hinge) @ Matrix.Rotation(angle, 4, "Z") @ m_local, verts=verts)
                         h_pos = Matrix.Translation(hinge) @ Matrix.Rotation(angle, 4, "Z") @ Vector((door_t + 0.03, -(door_w - 0.09), 1.02))
                         add_box_mesh(bm_brass, h_pos.x - 0.015, h_pos.y - 0.02, h_pos.z - 0.012, h_pos.x + 0.015, h_pos.y + 0.06, h_pos.z + 0.012, bevel_width=0.003)
+
+    for b in (bm_baseboard, bm_win_sill, bm_door_frame, bm_door_leaf, bm_entry_door):
+        apply_meter_box_uv(b, tile_scale=1.2)
 
     finalize_bmesh_object("Wall", bm_wall, mats["wall"], arch_col)
     finalize_bmesh_object("WallTopCap", bm_top_cap, mats["top_cap"], arch_col)
@@ -476,18 +438,19 @@ def build_walls_and_details(wall_height: float, is_full: bool, mats, arch_col):
     finalize_bmesh_object("DoorHardware", bm_brass, mats["brass"], arch_col)
 
 
-def build_ceiling_coves(mats, arch_col):
-    """客餐厅与主卧无主灯双眼皮石膏吊顶边槽（紧贴实墙，俯视无悬空跨梁）"""
-    bm = bmesh.new()
+def build_ceiling_lighting(mats, arch_col):
+    """双眼皮石膏吊顶 + 3000K 暖光线性灯带 + 无主灯嵌入式防眩射灯 + 餐厅线性吊灯"""
+    bm_cove = bmesh.new()
+    bm_led = bmesh.new()
+    bm_bezel = bmesh.new()
+    bm_brass = bmesh.new()
+
     cove_strips = [
-        # 客餐厅西侧通长边吊 + 客厅电视墙边吊 + 次卧1外侧边吊
         (0.09, 1.96, 0.34, 10.12, 2.66, 2.80),
         (6.38, 6.48, 6.62, 10.12, 2.66, 2.80),
         (2.96, 5.44, 5.83, 5.68, 2.66, 2.80),
-        # 二层错层收边（双眼皮效果）
         (0.34, 1.96, 0.39, 10.12, 2.71, 2.80),
         (6.33, 6.48, 6.38, 10.12, 2.71, 2.80),
-        # 主卧周圈双眼皮边吊
         (7.80, 7.68, 10.04, 7.92, 2.66, 2.80),
         (9.80, 7.92, 10.04, 11.58, 2.66, 2.80),
         (6.77, 7.92, 7.01, 11.58, 2.66, 2.80),
@@ -495,12 +458,336 @@ def build_ceiling_coves(mats, arch_col):
     for x1, z1, x2, z2, h0, h1 in cove_strips:
         p1 = bp_to_bl(x1, z2, h0)
         p2 = bp_to_bl(x2, z1, h1)
-        add_box_mesh(bm, p1.x, p1.y, h0, p2.x, p2.y, h1, bevel_width=0.004)
-    finalize_bmesh_object("CeilingCoves", bm, mats["baseboard"], arch_col)
+        add_box_mesh(bm_cove, p1.x, p1.y, h0, p2.x, p2.y, h1, bevel_width=0.004)
+
+    # 隐藏暖光 LED 灯带（客厅东西侧 + 主卧床头侧）
+    led_strips = [
+        (0.39, 5.80, 0.42, 9.95, 2.725, 2.745),
+        (6.30, 6.60, 6.33, 9.95, 2.725, 2.745),
+        (9.76, 8.05, 9.80, 11.40, 2.725, 2.745),
+    ]
+    for x1, z1, x2, z2, h0, h1 in led_strips:
+        p1 = bp_to_bl(x1, z2, h0)
+        p2 = bp_to_bl(x2, z1, h1)
+        add_box_mesh(bm_led, p1.x, p1.y, h0, p2.x, p2.y, h1)
+
+    # 嵌入式防眩射灯点位
+    downlight_pts = [
+        (2.4, 6.6), (4.5, 6.6), (2.4, 9.2), (4.5, 9.2),
+        (5.9, 7.2), (5.9, 8.4), (5.9, 9.5),  # 电视墙洗墙射灯
+        (1.5, 2.5), (6.4, 4.9),              # 玄关与过道
+        (8.6, 8.6), (8.6, 10.4),             # 主卧
+    ]
+    for dx, dz in downlight_pts:
+        c = bp_to_bl(dx, dz, 2.792)
+        bmesh.ops.create_cone(bm_bezel, cap_ends=True, cap_tris=False, segments=20, radius1=0.048, radius2=0.048, depth=0.012, matrix=Matrix.Translation(c))
+        bmesh.ops.create_cone(bm_led, cap_ends=True, cap_tris=False, segments=16, radius1=0.032, radius2=0.032, depth=0.006, matrix=Matrix.Translation((c.x, c.y, 2.783)))
+
+    # 南向阳台与主卧暗藏窗帘盒（遮蔽窗帘轨，提升真实精装细节）
+    for cx0, cx1 in ((0.76, 6.58), (6.82, 9.98)):
+        q1, q2 = bp_to_bl(cx0, 11.30, 2.66), bp_to_bl(cx1, 11.18, 2.80)
+        add_box_mesh(bm_cove, q1.x, q1.y, 2.66, q2.x, q2.y, 2.80, bevel_width=0.004)
+
+    finalize_bmesh_object("CeilingCoves", bm_cove, mats["baseboard"], arch_col)
+    finalize_bmesh_object("CoveLEDs", bm_led, mats["led_warm"], arch_col)
+    finalize_bmesh_object("DownlightBezels", bm_bezel, mats["dark"], arch_col, smooth=True)
+    bm_brass.free()
+
+
+def build_wardrobes_and_staging(is_full: bool, mats, fix_col):
+    """通顶定制衣柜、阳台洗烘柜、大幅羊毛地毯、南向褶皱落地窗帘、大型室内绿植与极简挂画"""
+    bm_wardrobe = bmesh.new()
+    bm_handle = bmesh.new()
+    bm_rug_living = bmesh.new()
+    bm_rug_master = bmesh.new()
+    bm_curtain = bmesh.new()
+    bm_sheer = bmesh.new()
+    bm_pot = bmesh.new()
+    bm_trunk = bmesh.new()
+    bm_leaf = bmesh.new()
+    bm_frame = bmesh.new()
+    bm_art = bmesh.new()
+    bm_washer = bmesh.new()
+    bm_washer_glass = bmesh.new()
+
+    wh = 2.64 if is_full else 1.32
+
+    # 1. 全屋三间卧室一门到顶通顶定制衣柜（含精致门缝与长条拉手）
+    def add_wardrobe_run(x1, z1, x2, z2, doors, handle_face):
+        # handle_face: 'east' (+bpX), 'west' (-bpX)
+        dz = (z2 - z1) / doors
+        for i in range(doors):
+            sz0 = z1 + i * dz + 0.005
+            sz1 = z1 + (i + 1) * dz - 0.005
+            p1, p2 = bp_to_bl(x1, sz1, 0.02), bp_to_bl(x2, sz0, wh)
+            add_box_mesh(bm_wardrobe, p1.x, p1.y, 0.02, p2.x, p2.y, wh, bevel_width=0.006)
+            # 极简金属长拉手
+            hx = x2 + 0.008 if handle_face == "east" else x1 - 0.008
+            hz = sz0 + 0.06 if i % 2 == 1 else sz1 - 0.06
+            hp = bp_to_bl(hx, hz, 0.0)
+            h_top = min(1.55, wh - 0.14)
+            add_box_mesh(bm_handle, hp.x - 0.008, hp.y - 0.008, 0.78, hp.x + 0.008, hp.y + 0.008, h_top, bevel_width=0.002)
+
+    # 主卧西墙通顶衣柜（5 门，2.90m 宽）
+    add_wardrobe_run(6.77, 8.05, 7.33, 10.95, 5, "east")
+    # 次卧1 东墙通顶衣柜（3 门，1.85m 宽）
+    add_wardrobe_run(5.22, 2.52, 5.76, 4.38, 3, "west")
+    # 次卧2 西墙通顶衣柜（3 门，1.65m 宽）
+    add_wardrobe_run(7.45, 2.52, 7.97, 4.18, 3, "east")
+
+    # 2. 阳台西侧洗烘一体机柜（bpX: 0.12..0.82, bpZ: 10.22..11.48）
+    w1, w2 = bp_to_bl(0.12, 11.46, 0.0), bp_to_bl(0.80, 10.22, min(2.32, wh))
+    add_box_mesh(bm_wardrobe, w1.x, w1.y, 0.0, w2.x, w2.y, min(2.32, wh), bevel_width=0.008)
+    # 洗衣机/烘干机深色圆形视窗
+    for wz in (0.48, 1.24):
+        if wz + 0.25 > wh:
+            continue
+        wc = bp_to_bl(0.81, 10.84, wz)
+        bmesh.ops.create_cone(
+            bm_washer_glass,
+            cap_ends=True,
+            cap_tris=False,
+            segments=28,
+            radius1=0.22,
+            radius2=0.22,
+            depth=0.03,
+            matrix=Matrix.Translation(wc) @ Matrix.Rotation(math.pi / 2.0, 4, "Y"),
+        )
+        bmesh.ops.create_cone(
+            bm_washer,
+            cap_ends=True,
+            cap_tris=False,
+            segments=28,
+            radius1=0.245,
+            radius2=0.245,
+            depth=0.018,
+            matrix=Matrix.Translation((wc.x - 0.006, wc.y, wc.z)) @ Matrix.Rotation(math.pi / 2.0, 4, "Y"),
+        )
+
+    # 3. 客厅大幅羊毛编织地毯（2.90m × 3.45m）+ 主卧床底编织地毯
+    r1, r2 = bp_to_bl(2.15, 10.02, 0.002), bp_to_bl(5.05, 6.56, 0.016)
+    add_box_mesh(bm_rug_living, r1.x, r1.y, 0.002, r2.x, r2.y, 0.016, bevel_width=0.005)
+    mr1, mr2 = bp_to_bl(7.65, 10.95, 0.002), bp_to_bl(9.95, 8.35, 0.014)
+    add_box_mesh(bm_rug_master, mr1.x, mr1.y, 0.002, mr2.x, mr2.y, 0.014, bevel_width=0.004)
+
+    # 4. 南向落地全高褶皱窗帘（仅完整层高，单面朝室内免遮挡南向鸟瞰）
+    if is_full:
+        def add_pleated_curtain(bm, x_start, x_end, bp_z, h_bot, h_top, folds, amp):
+            uv_layer = bm.loops.layers.uv.verify()
+            steps = folds * 6
+            dx = (x_end - x_start) / steps
+            prev_bot = None
+            prev_top = None
+            for i in range(steps + 1):
+                x = x_start + i * dx
+                wave = math.sin((i / steps) * folds * math.pi * 2.0) * amp
+                p_bot = bp_to_bl(x, bp_z + wave, h_bot)
+                p_top = bp_to_bl(x, bp_z + wave, h_top)
+                v_bot = bm.verts.new(p_bot)
+                v_top = bm.verts.new(p_top)
+                if prev_bot is not None:
+                    # 绕序朝向室内北侧 (+Y_bl)，从南外侧看自动背面剔除
+                    face = bm.faces.new((v_bot, prev_bot, prev_top, v_top))
+                    u0 = (i - 1) / steps * 2.0
+                    u1 = i / steps * 2.0
+                    for loop, uv in zip(face.loops, [(u1, 0), (u0, 0), (u0, 2.5), (u1, 2.5)]):
+                        loop[uv_layer].uv = uv
+                prev_bot, prev_top = v_bot, v_top
+
+        # 阳台两侧棉麻布帘 + 居中柔光透光纱帘
+        add_pleated_curtain(bm_curtain, 0.80, 1.55, 11.40, 0.02, 2.66, 7, 0.048)
+        add_pleated_curtain(bm_curtain, 5.75, 6.52, 11.40, 0.02, 2.66, 7, 0.048)
+        add_pleated_curtain(bm_sheer, 1.48, 5.82, 11.48, 0.03, 2.66, 22, 0.022)
+        # 主卧两侧暖灰遮光布帘 + 居中白纱帘
+        add_pleated_curtain(bm_curtain, 6.86, 7.42, 11.40, 0.02, 2.66, 5, 0.045)
+        add_pleated_curtain(bm_curtain, 9.38, 9.94, 11.40, 0.02, 2.66, 5, 0.045)
+        add_pleated_curtain(bm_sheer, 7.38, 9.42, 11.48, 0.03, 2.66, 12, 0.02)
+
+    # 5. 大型竖棱陶盆仿真橄榄树/琴叶榕（真实弧形杯状叶片 + 曲线多枝干 + 盆土）
+    bm_soil = bmesh.new()
+
+    def add_cupped_leaf(bm, origin, rot_euler, length, width):
+        """构建真实自然卷曲杯状植物叶片（含中脉 V 折与叶尖微垂），摒弃生硬圆片"""
+        nu, nv = 4, 2
+        grid = []
+        for iu in range(nu + 1):
+            u = iu / nu  # 0=叶柄 -> 1=叶尖
+            half_w = width * 0.5 * math.sin(u * math.pi) ** 0.72
+            arch_z = math.sin(u * math.pi) * (length * 0.14) - (u ** 2.2) * (length * 0.12)
+            row = []
+            for iv in range(nv + 1):
+                v = (iv / nv) * 2.0 - 1.0  # -1..1 叶片左右
+                y = v * half_w
+                # 叶片中脉微凹 V 折
+                z = arch_z + abs(v) * (width * 0.10)
+                row.append(bm.verts.new((u * length, y, z)))
+            grid.append(row)
+        m_leaf = Matrix.Translation(origin) @ Euler(rot_euler, "XYZ").to_matrix().to_4x4()
+        verts_created = [v for row in grid for v in row]
+        bmesh.ops.transform(bm, matrix=m_leaf, verts=verts_created)
+        for iu in range(nu):
+            for iv in range(nv):
+                bm.faces.new((grid[iu][iv], grid[iu + 1][iv], grid[iu + 1][iv + 1], grid[iu][iv + 1]))
+
+    def add_indoor_plant(bp_x, bp_z, scale_f=1.0):
+        c = bp_to_bl(bp_x, bp_z, 0.0)
+        pot_h = 0.44 * scale_f
+        pot_r = 0.21 * scale_f
+        # 竖棱质感大陶盆
+        segs = 36
+        rings = []
+        for r_fac, z_fac in ((0.74, 0.0), (0.86, 0.25), (0.98, 0.72), (1.0, 1.0), (0.90, 1.0), (0.86, 0.88)):
+            ring = []
+            for i in range(segs):
+                a = (i / segs) * math.pi * 2.0
+                flute = 1.0 + 0.022 * math.sin(a * 18.0) if r_fac >= 0.86 else 1.0
+                rr = pot_r * r_fac * flute
+                ring.append(bm_pot.verts.new((c.x + math.cos(a) * rr, c.y + math.sin(a) * rr, pot_h * z_fac)))
+            rings.append(ring)
+        for ri in range(len(rings) - 1):
+            for i in range(segs):
+                j = (i + 1) % segs
+                bm_pot.faces.new((rings[ri][i], rings[ri][j], rings[ri + 1][j], rings[ri + 1][i]))
+        # 盆内深色泥土面
+        bmesh.ops.create_cone(
+            bm_soil, cap_ends=True, cap_tris=False, segments=24,
+            radius1=pot_r * 0.86, radius2=pot_r * 0.86, depth=0.02,
+            matrix=Matrix.Translation((c.x, c.y, pot_h * 0.88)),
+        )
+        # 五条自然错落主干与分枝
+        branches = [
+            (0.0, 0.0, 1.62 * scale_f, 0.04, -0.04),
+            (0.11 * scale_f, 0.07 * scale_f, 1.38 * scale_f, 0.24, -0.18),
+            (-0.10 * scale_f, -0.06 * scale_f, 1.26 * scale_f, -0.22, 0.24),
+            (0.06 * scale_f, -0.11 * scale_f, 1.12 * scale_f, -0.26, -0.14),
+            (-0.08 * scale_f, 0.10 * scale_f, 1.04 * scale_f, 0.20, 0.22),
+        ]
+        for b_idx, (bx, by, bh, rx, ry) in enumerate(branches):
+            stem_h = bh - pot_h * 0.72
+            bmesh.ops.create_cone(
+                bm_trunk, cap_ends=True, cap_tris=False, segments=10,
+                radius1=0.017 * scale_f, radius2=0.008 * scale_f, depth=stem_h,
+                matrix=Matrix.Translation((c.x + bx * 0.5, c.y + by * 0.5, pot_h * 0.72 + stem_h / 2.0))
+                @ Euler((rx, ry, 0), "XYZ").to_matrix().to_4x4(),
+            )
+            # 沿分枝中上部错落舒展 10 片杯状宽叶
+            for li in range(10):
+                t = 0.42 + (li / 9.0) * 0.58
+                ang = li * 2.39996 + b_idx * 1.4  # 黄金角自然叶序
+                lx = c.x + bx * t + math.cos(ang) * 0.025 * scale_f
+                ly = c.y + by * t + math.sin(ang) * 0.025 * scale_f
+                lz = pot_h * 0.75 + stem_h * t
+                pitch = -0.18 - (1.0 - t) * 0.35 + (li % 3) * 0.12
+                roll = math.sin(ang * 2.0) * 0.16
+                add_cupped_leaf(bm_leaf, (lx, ly, lz), (roll, pitch, ang), 0.24 * scale_f, 0.13 * scale_f)
+
+    add_indoor_plant(5.82, 10.72, scale_f=1.18 if is_full else 0.78)
+    add_indoor_plant(6.22, 6.62, scale_f=0.96 if is_full else 0.72)
+
+    # 6. 极简实木框装饰画 + 客厅西墙悬浮水吧柜 + 电视/主卧背景墙实木格栅护墙板 + 阳台休闲桌椅 + 墙面开关
+    bm_sideboard = bmesh.new()
+    bm_sideboard_top = bmesh.new()
+    bm_switches = bmesh.new()
+    bm_feature_slats = bmesh.new()
+    bm_accent_led = bmesh.new()
+
+    # 客厅沙发后西墙悬浮咖啡水吧边柜 (bpX: 0.10..0.52, bpZ: 6.55..9.35)
+    for i in range(4):
+        sz0 = 6.55 + i * 0.70 + 0.005
+        sz1 = 6.55 + (i + 1) * 0.70 - 0.005
+        s1, s2 = bp_to_bl(0.11, sz1, 0.16), bp_to_bl(0.50, sz0, 0.82)
+        add_box_mesh(bm_sideboard, s1.x, s1.y, 0.16, s2.x, s2.y, 0.82, bevel_width=0.006)
+    st1, st2 = bp_to_bl(0.10, 9.36, 0.82), bp_to_bl(0.52, 6.54, 0.855)
+    add_box_mesh(bm_sideboard_top, st1.x, st1.y, 0.82, st2.x, st2.y, 0.855, bevel_width=0.005)
+    cm1, cm2 = bp_to_bl(0.18, 7.38, 0.855), bp_to_bl(0.44, 7.06, 1.16)
+    add_box_mesh(bm_washer_glass, cm1.x, cm1.y, 0.855, cm2.x, cm2.y, 1.16, bevel_width=0.01)
+
+    # 阳台休闲区圆几 + 2 把圆弧实木阳台休闲凳
+    bc = bp_to_bl(4.85, 10.86, 0.0)
+    bmesh.ops.create_cone(bm_sideboard, cap_ends=True, cap_tris=False, segments=32, radius1=0.30, radius2=0.30, depth=0.032, matrix=Matrix.Translation((bc.x, bc.y, 0.56)))
+    bmesh.ops.create_cone(bm_handle, cap_ends=True, cap_tris=False, segments=16, radius1=0.025, radius2=0.025, depth=0.54, matrix=Matrix.Translation((bc.x, bc.y, 0.27)))
+    bmesh.ops.create_cone(bm_handle, cap_ends=True, cap_tris=False, segments=24, radius1=0.19, radius2=0.19, depth=0.02, matrix=Matrix.Translation((bc.x, bc.y, 0.01)))
+    for sx, sz in ((4.22, 10.92), (5.38, 10.74)):
+        sc_p = bp_to_bl(sx, sz, 0.0)
+        bmesh.ops.create_cone(bm_sideboard, cap_ends=True, cap_tris=False, segments=28, radius1=0.22, radius2=0.23, depth=0.045, matrix=Matrix.Translation((sc_p.x, sc_p.y, 0.43)))
+        for ang_i in range(4):
+            a = ang_i * math.pi * 0.5 + 0.4
+            bmesh.ops.create_cone(bm_handle, cap_ends=True, cap_tris=False, segments=10, radius1=0.014, radius2=0.016, depth=0.42, matrix=Matrix.Translation((sc_p.x + math.cos(a) * 0.14, sc_p.y + math.sin(a) * 0.14, 0.21)))
+
+    if is_full:
+        # 客厅电视背景墙两侧建筑感实木竖格栅 + 隐藏垂直洗墙暖光灯带 (位于东侧电视墙 bpX ≈ 6.60)
+        for z_run in ((6.66, 7.16), (9.40, 9.94)):
+            z_cur = z_run[0]
+            while z_cur < z_run[1] - 0.02:
+                sl1, sl2 = bp_to_bl(6.585, z_cur + 0.030, 0.08), bp_to_bl(6.625, z_cur, 2.65)
+                add_box_mesh(bm_feature_slats, sl1.x, sl1.y, 0.08, sl2.x, sl2.y, 2.65, bevel_width=0.003)
+                z_cur += 0.052
+        # 电视背景墙居中微凸艺术肌理饰面板 + 两侧竖向隐藏暖光洗墙灯槽
+        tvp1, tvp2 = bp_to_bl(6.595, 9.36, 0.08), bp_to_bl(6.628, 7.20, 2.65)
+        add_box_mesh(bm_wardrobe, tvp1.x, tvp1.y, 0.08, tvp2.x, tvp2.y, 2.65, bevel_width=0.005)
+        for lz in (7.185, 9.375):
+            la1, la2 = bp_to_bl(6.598, lz + 0.012, 0.16), bp_to_bl(6.615, lz - 0.012, 2.60)
+            add_box_mesh(bm_accent_led, la1.x, la1.y, 0.16, la2.x, la2.y, 2.60)
+
+        # 主卧床头东墙半高实木格栅护墙板 + 顶槽横向隐藏暖光灯带 (bpX ≈ 9.99)
+        z_cur = 8.02
+        while z_cur < 11.24:
+            ms1, ms2 = bp_to_bl(9.995, z_cur + 0.032, 0.08), bp_to_bl(10.035, z_cur, 1.24)
+            add_box_mesh(bm_feature_slats, ms1.x, ms1.y, 0.08, ms2.x, ms2.y, 1.24, bevel_width=0.003)
+            z_cur += 0.056
+        ml1, ml2 = bp_to_bl(9.998, 11.22, 1.245), bp_to_bl(10.025, 8.04, 1.262)
+        add_box_mesh(bm_accent_led, ml1.x, ml1.y, 1.245, ml2.x, ml2.y, 1.262)
+
+        # 厨房西墙灶台上抽油烟机 + 吊柜底面暖光操作灯带
+        rh1, rh2 = bp_to_bl(0.10, 1.56, 1.52), bp_to_bl(0.56, 0.86, 1.72)
+        add_box_mesh(bm_washer_glass, rh1.x, rh1.y, 1.52, rh2.x, rh2.y, 1.72, bevel_width=0.008)
+        rh3, rh4 = bp_to_bl(0.10, 1.38, 1.72), bp_to_bl(0.36, 1.04, 2.80)
+        add_box_mesh(bm_washer_glass, rh3.x, rh3.y, 1.72, rh4.x, rh4.y, 2.80, bevel_width=0.005)
+        for sx0, sx1 in ((0.14, 0.80), (2.16, 2.80)):
+            kl1, kl2 = bp_to_bl(sx0, 0.28, 1.545), bp_to_bl(sx1, 0.24, 1.56)
+            add_box_mesh(bm_accent_led, kl1.x, kl1.y, 1.545, kl2.x, kl2.y, 1.56)
+
+        # 餐厅西墙画 + 客厅沙发后西墙大幅画
+        artworks = [
+            (0.115, 4.25, 1.56, 0.032, 1.05, 0.78),
+            (0.115, 8.28, 1.62, 0.032, 1.62, 1.06),
+        ]
+        for ax, az, ay, ad, aw, ah in artworks:
+            ac = bp_to_bl(ax, az, ay)
+            add_box_mesh(bm_frame, ac.x - ad / 2, ac.y - aw / 2, ay - ah / 2, ac.x + ad / 2, ac.y + aw / 2, ay + ah / 2, bevel_width=0.005)
+            add_box_mesh(bm_art, ac.x + ad / 2 - 0.006, ac.y - aw / 2 + 0.04, ay - ah / 2 + 0.04, ac.x + ad / 2 + 0.004, ac.y + aw / 2 - 0.04, ay + ah / 2 - 0.04)
+
+        # 门旁极简哑光双联开关面板（y = 1.28m）
+        switch_pts = [(4.52, 5.45), (6.62, 6.72), (0.11, 3.15)]
+        for sx, sz in switch_pts:
+            sc = bp_to_bl(sx, sz, 1.28)
+            add_box_mesh(bm_switches, sc.x - 0.045, sc.y - 0.012, 1.23, sc.x + 0.045, sc.y + 0.012, 1.32, bevel_width=0.002)
+
+    for b in (bm_wardrobe, bm_rug_living, bm_rug_master, bm_pot, bm_frame, bm_art, bm_sideboard, bm_sideboard_top, bm_feature_slats):
+        apply_meter_box_uv(b, tile_scale=1.0)
+
+    finalize_bmesh_object("BuiltInWardrobes", bm_wardrobe, mats["wardrobe"], fix_col)
+    finalize_bmesh_object("WardrobeHandles", bm_handle, mats["bronze"], fix_col)
+    finalize_bmesh_object("LivingSideboard", bm_sideboard, mats["oak"], fix_col)
+    finalize_bmesh_object("LivingSideboardTop", bm_sideboard_top, mats["stone"], fix_col)
+    finalize_bmesh_object("FeatureWallSlats", bm_feature_slats, mats["slat_wood"], fix_col)
+    finalize_bmesh_object("AccentLEDs", bm_accent_led, mats["led_warm"], fix_col)
+    finalize_bmesh_object("WallSwitches", bm_switches, mats["baseboard"], fix_col)
+    finalize_bmesh_object("RugLiving", bm_rug_living, mats["rug_living"], fix_col)
+    finalize_bmesh_object("RugMaster", bm_rug_master, mats["rug_master"], fix_col)
+    finalize_bmesh_object("CurtainDrapes", bm_curtain, mats["curtain"], fix_col, smooth=True)
+    finalize_bmesh_object("CurtainSheer", bm_sheer, mats["sheer"], fix_col, smooth=True)
+    finalize_bmesh_object("PlantPots", bm_pot, mats["terracotta_pot"], fix_col, smooth=True)
+    finalize_bmesh_object("PlantSoil", bm_soil, mats["dark"], fix_col, smooth=True)
+    finalize_bmesh_object("PlantTrunks", bm_trunk, mats["entry_door"], fix_col, smooth=True)
+    finalize_bmesh_object("PlantLeaves", bm_leaf, mats["leaf"], fix_col, smooth=True)
+    finalize_bmesh_object("ArtFrames", bm_frame, mats["oak"], fix_col)
+    finalize_bmesh_object("ArtCanvases", bm_art, mats["art_canvas"], fix_col)
+    finalize_bmesh_object("WasherRings", bm_washer, mats["chrome"], fix_col, smooth=True)
+    finalize_bmesh_object("WasherGlass", bm_washer_glass, mats["dark"], fix_col, smooth=True)
 
 
 def build_fixtures_and_plinth(is_full: bool, mats, fix_col):
-    """高精度厨卫固装（带橱柜分缝、台盆龙头、镜柜、淋浴花洒、马桶与建筑模型底座）"""
     bm_plinth = bmesh.new()
     bm_cab = bmesh.new()
     bm_stone = bmesh.new()
@@ -510,59 +797,51 @@ def build_fixtures_and_plinth(is_full: bool, mats, fix_col):
     bm_glass = bmesh.new()
     bm_mirror = bmesh.new()
 
-    # 1. 建筑模型底座（倒角暖石基座）
+    # 建筑底座
     p1, p2 = bp_to_bl(-0.14, 2.50, -0.17), bp_to_bl(3.10, -0.14, -0.006)
     add_box_mesh(bm_plinth, p1.x, p1.y, -0.17, p2.x, p2.y, -0.006, bevel_width=0.012)
     p3, p4 = bp_to_bl(-0.14, 11.81, -0.17), bp_to_bl(10.27, 2.23, -0.006)
     add_box_mesh(bm_plinth, p3.x, p3.y, -0.17, p4.x, p4.y, -0.006, bevel_width=0.012)
 
-    # 2. 厨房 L 型精装橱柜（含踢脚退缩、多扇倒角柜门、岩板台面、下沉水槽与鹅颈龙头）
-    # 踢脚退缩层
+    # 厨房 L 型精装橱柜
     k1, k2 = bp_to_bl(0.10, 0.63, 0.0), bp_to_bl(2.84, 0.11, 0.10)
     add_box_mesh(bm_dark, k1.x, k1.y, 0.0, k2.x, k2.y, 0.10)
     k3, k4 = bp_to_bl(0.11, 1.72, 0.0), bp_to_bl(0.63, 0.63, 0.10)
     add_box_mesh(bm_dark, k3.x, k3.y, 0.0, k4.x, k4.y, 0.10)
-    # 4 扇北侧地柜柜门
     for i in range(4):
         sx = 0.10 + i * 0.685
         q1, q2 = bp_to_bl(sx + 0.004, 0.68, 0.10), bp_to_bl(sx + 0.681, 0.10, 0.83)
         add_box_mesh(bm_cab, q1.x, q1.y, 0.10, q2.x, q2.y, 0.83, bevel_width=0.006)
-    # 2 扇西侧地柜柜门
     for i in range(2):
         sz = 0.68 + i * 0.52
         q1, q2 = bp_to_bl(0.10, sz + 0.516, 0.10), bp_to_bl(0.68, sz + 0.004, 0.83)
         add_box_mesh(bm_cab, q1.x, q1.y, 0.10, q2.x, q2.y, 0.83, bevel_width=0.006)
-    # L 型倒角岩板台面 + 挡水条
     t1, t2 = bp_to_bl(0.09, 0.70, 0.83), bp_to_bl(2.86, 0.10, 0.865)
     add_box_mesh(bm_stone, t1.x, t1.y, 0.83, t2.x, t2.y, 0.865, bevel_width=0.005)
     t3, t4 = bp_to_bl(0.10, 1.74, 0.83), bp_to_bl(0.70, 0.70, 0.865)
     add_box_mesh(bm_stone, t3.x, t3.y, 0.83, t4.x, t4.y, 0.865, bevel_width=0.005)
-    # 水槽与弯曲鹅颈龙头
     s1, s2 = bp_to_bl(1.16, 0.59, 0.862), bp_to_bl(1.80, 0.19, 0.874)
     add_box_mesh(bm_chrome, s1.x, s1.y, 0.862, s2.x, s2.y, 0.874, bevel_width=0.004)
     faucet_base = bp_to_bl(1.48, 0.15, 0.865)
     add_box_mesh(bm_chrome, faucet_base.x - 0.014, faucet_base.y - 0.014, 0.865, faucet_base.x + 0.014, faucet_base.y + 0.014, 1.14, bevel_width=0.006)
     add_box_mesh(bm_chrome, faucet_base.x - 0.012, faucet_base.y - 0.17, 1.11, faucet_base.x + 0.012, faucet_base.y + 0.012, 1.14, bevel_width=0.005)
-    # 黑色微晶灶台
     h1, h2 = bp_to_bl(0.18, 1.54, 0.864), bp_to_bl(0.60, 0.92, 0.876)
     add_box_mesh(bm_dark, h1.x, h1.y, 0.864, h2.x, h2.y, 0.876, bevel_width=0.003)
-    # 嵌入式双门冰箱（矮墙模式自动微收不超墙高）
-    fridge_h = 1.88 if is_full else 1.32
+    fridge_h = 1.92 if is_full else 1.32
     fr1, fr2 = bp_to_bl(2.22, 1.72, 0.0), bp_to_bl(2.84, 1.06, fridge_h)
     add_box_mesh(bm_stone, fr1.x, fr1.y, 0.0, fr2.x, fr2.y, fridge_h, bevel_width=0.012)
-    # 厨房北墙两侧吊柜（仅完整层高模式，避开北窗 0.88..2.08）
     if is_full:
         for sx0, sx1 in ((0.10, 0.84), (2.12, 2.85)):
             u1, u2 = bp_to_bl(sx0, 0.44, 1.56), bp_to_bl(sx1, 0.10, 2.34)
             add_box_mesh(bm_cab, u1.x, u1.y, 1.56, u2.x, u2.y, 2.34, bevel_width=0.006)
 
-    # 3. 玄关悬浮换鞋柜 + 入户地垫
-    e1, e2 = bp_to_bl(2.50, 3.12, 0.16), bp_to_bl(2.88, 2.08, 1.06)
+    # 玄关悬浮鞋柜 + 进门地垫
+    e1, e2 = bp_to_bl(2.48, 3.12, 0.16), bp_to_bl(2.88, 2.08, 1.06)
     add_box_mesh(bm_cab, e1.x, e1.y, 0.16, e2.x, e2.y, 1.06, bevel_width=0.008)
     m1, m2 = bp_to_bl(0.14, 2.90, 0.0), bp_to_bl(0.84, 2.02, 0.012)
     add_box_mesh(bm_dark, m1.x, m1.y, 0.0, m2.x, m2.y, 0.012, bevel_width=0.004)
 
-    # 4. 客卫 3.0㎡ 悬空洗手台 + 镜子 + 曲面马桶
+    # 客卫 3.0㎡
     gv1, gv2 = bp_to_bl(6.80, 3.55, 0.24), bp_to_bl(7.29, 2.74, 0.80)
     add_box_mesh(bm_cab, gv1.x, gv1.y, 0.24, gv2.x, gv2.y, 0.80, bevel_width=0.008)
     gb_c = bp_to_bl(7.04, 3.14, 0.84)
@@ -570,21 +849,14 @@ def build_fixtures_and_plinth(is_full: bool, mats, fix_col):
     if is_full:
         gm1, gm2 = bp_to_bl(7.29, 3.48, 1.08), bp_to_bl(7.31, 2.80, 1.88)
         add_box_mesh(bm_mirror, gm1.x, gm1.y, 1.08, gm2.x, gm2.y, 1.88, bevel_width=0.004)
-    # 客卫马桶
     gt_base = bp_to_bl(6.14, 3.56, 0.0)
     add_box_mesh(bm_ceramic, gt_base.x - 0.22, gt_base.y - 0.19, 0.0, gt_base.x - 0.02, gt_base.y + 0.19, 0.74, bevel_width=0.025)
     bmesh.ops.create_cone(
-        bm_ceramic,
-        cap_ends=True,
-        cap_tris=False,
-        segments=24,
-        radius1=0.14,
-        radius2=0.19,
-        depth=0.41,
+        bm_ceramic, cap_ends=True, cap_tris=False, segments=24, radius1=0.14, radius2=0.19, depth=0.41,
         matrix=Matrix.Translation((gt_base.x + 0.10, gt_base.y, 0.205)) @ Matrix.Diagonal((1.22, 0.95, 1.0, 1.0)),
     )
 
-    # 5. 主卫 5.2㎡ 双人悬浮浴室柜 + 双圆镜 + 马桶 + 淋浴玻璃隔断与花洒
+    # 主卫 5.2㎡
     mv1, mv2 = bp_to_bl(8.30, 7.50, 0.24), bp_to_bl(9.66, 6.98, 0.80)
     add_box_mesh(bm_cab, mv1.x, mv1.y, 0.24, mv2.x, mv2.y, 0.80, bevel_width=0.008)
     mt1, mt2 = bp_to_bl(8.29, 7.51, 0.80), bp_to_bl(9.67, 6.97, 0.835)
@@ -597,29 +869,15 @@ def build_fixtures_and_plinth(is_full: bool, mats, fix_col):
         if is_full:
             mc = bp_to_bl(bx, 7.51, 1.44)
             bmesh.ops.create_cone(
-                bm_mirror,
-                cap_ends=True,
-                cap_tris=False,
-                segments=32,
-                radius1=0.27,
-                radius2=0.27,
-                depth=0.018,
+                bm_mirror, cap_ends=True, cap_tris=False, segments=32, radius1=0.27, radius2=0.27, depth=0.018,
                 matrix=Matrix.Translation(mc) @ Matrix.Rotation(math.pi / 2.0, 4, "X"),
             )
-    # 主卫马桶
     mt_base = bp_to_bl(8.14, 6.02, 0.0)
     add_box_mesh(bm_ceramic, mt_base.x - 0.22, mt_base.y - 0.19, 0.0, mt_base.x - 0.02, mt_base.y + 0.19, 0.74, bevel_width=0.025)
     bmesh.ops.create_cone(
-        bm_ceramic,
-        cap_ends=True,
-        cap_tris=False,
-        segments=24,
-        radius1=0.14,
-        radius2=0.19,
-        depth=0.41,
+        bm_ceramic, cap_ends=True, cap_tris=False, segments=24, radius1=0.14, radius2=0.19, depth=0.41,
         matrix=Matrix.Translation((mt_base.x + 0.10, mt_base.y, 0.205)) @ Matrix.Diagonal((1.22, 0.95, 1.0, 1.0)),
     )
-    # 主卫淋浴隔断与顶喷花洒
     sh_h = 2.08 if is_full else 1.32
     sh1, sh2 = bp_to_bl(9.00, 6.50, 0.0), bp_to_bl(9.02, 5.46, sh_h)
     add_box_mesh(bm_glass, sh1.x, sh1.y, 0.0, sh2.x, sh2.y, sh_h)
@@ -627,16 +885,7 @@ def build_fixtures_and_plinth(is_full: bool, mats, fix_col):
         sr = bp_to_bl(9.58, 5.50, 0.0)
         add_box_mesh(bm_chrome, sr.x - 0.012, sr.y - 0.012, 1.05, sr.x + 0.012, sr.y + 0.012, 2.15, bevel_width=0.004)
         add_box_mesh(bm_chrome, sr.x - 0.012, sr.y - 0.28, 2.13, sr.x + 0.012, sr.y + 0.012, 2.155, bevel_width=0.004)
-        bmesh.ops.create_cone(
-            bm_chrome,
-            cap_ends=True,
-            cap_tris=False,
-            segments=24,
-            radius1=0.11,
-            radius2=0.11,
-            depth=0.016,
-            matrix=Matrix.Translation((sr.x, sr.y - 0.27, 2.11)),
-        )
+        bmesh.ops.create_cone(bm_chrome, cap_ends=True, cap_tris=False, segments=24, radius1=0.11, radius2=0.11, depth=0.016, matrix=Matrix.Translation((sr.x, sr.y - 0.27, 2.11)))
 
     for b in (bm_plinth, bm_cab, bm_stone, bm_ceramic, bm_chrome, bm_dark, bm_glass, bm_mirror):
         apply_meter_box_uv(b)
@@ -653,15 +902,15 @@ def build_fixtures_and_plinth(is_full: bool, mats, fix_col):
 
 def add_anchor_empties(col):
     anchors = [
-        ("Anchor_sofa", 3.05, 7.92, math.pi / 2),
-        ("Anchor_table", 4.42, 7.92, math.pi / 2),
-        ("Anchor_chair", 4.48, 6.48, -0.45),
-        ("Anchor_lamp", 2.96, 9.35, 2.30),
-        ("Anchor_cabinet", 6.32, 7.92, -math.pi / 2),
-        ("Anchor_dining", 1.50, 4.18, 0.0),
-        ("Anchor_masterBed", 8.92, 9.50, -math.pi / 2),
-        ("Anchor_guestBed1", 4.06, 3.62, math.pi / 2),
-        ("Anchor_guestBed2", 8.98, 3.62, -math.pi / 2),
+        ("Anchor_sofa", 2.75, 8.28, math.pi / 2),
+        ("Anchor_table", 4.35, 8.28, math.pi / 2),
+        ("Anchor_chair", 4.35, 6.45, -0.55),
+        ("Anchor_lamp", 2.55, 6.28, 0.95),
+        ("Anchor_cabinet", 6.36, 8.28, -math.pi / 2),
+        ("Anchor_dining", 1.50, 4.25, 0.0),
+        ("Anchor_masterBed", 8.96, 9.65, -math.pi / 2),
+        ("Anchor_guestBed1", 4.05, 3.60, math.pi / 2),
+        ("Anchor_guestBed2", 9.00, 3.60, -math.pi / 2),
     ]
     for name, bx, bz, rot_y in anchors:
         empty = bpy.data.objects.new(name, None)
@@ -690,21 +939,30 @@ def build_apartment_scene(wall_height: float, is_full: bool):
         "baseboard": make_material("Baseboard_White", (0.94, 0.93, 0.90, 1.0), roughness=0.62),
         "bronze": make_material("Window_Bronze", (0.24, 0.22, 0.20, 1.0), roughness=0.42, metallic=0.52),
         "oak": make_material("Trim_Oak", (0.76, 0.65, 0.52, 1.0), roughness=0.55),
+        "slat_wood": make_material("Slat_Wood_Oak", (0.64, 0.49, 0.34, 1.0), roughness=0.48),
         "door_frame": make_material("Door_Frame", (0.86, 0.83, 0.78, 1.0), roughness=0.58),
         "door_leaf": make_material("Door_Leaf_Oak", (0.83, 0.76, 0.67, 1.0), roughness=0.52),
         "entry_door": make_material("Entry_Door_Walnut", (0.36, 0.27, 0.21, 1.0), roughness=0.50),
-        "brass": make_material("Hardware_Brass", (0.78, 0.64, 0.35, 1.0), roughness=0.26, metallic=0.88),
-        "glass": make_material("Arch_Glass", (0.86, 0.91, 0.93, 1.0), roughness=0.08, metallic=0.08, alpha=0.34),
+        "brass": make_material("Hardware_Brass", (0.78, 0.64, 0.35, 1.0), roughness=0.24, metallic=0.88),
+        "glass": make_material("Arch_Glass", (0.86, 0.91, 0.93, 1.0), roughness=0.08, metallic=0.08, alpha=0.32),
         "plinth": make_material("Maquette_Plinth", (0.84, 0.81, 0.77, 1.0), roughness=0.86),
-        "cabinet": make_material("Cabinet_Matte", (0.93, 0.91, 0.88, 1.0), roughness=0.52),
-        "stone": make_material("Stone_Top", (0.86, 0.84, 0.80, 1.0), roughness=0.32),
-        "ceramic": make_material("Ceramic_White", (0.97, 0.97, 0.96, 1.0), roughness=0.18),
+        "cabinet": make_material("Cabinet_Matte", (0.93, 0.91, 0.88, 1.0), roughness=0.50),
+        "wardrobe": make_material("Wardrobe_Matte", (0.88, 0.86, 0.82, 1.0), roughness=0.55),
+        "stone": make_material("Stone_Top", (0.86, 0.84, 0.80, 1.0), roughness=0.30),
+        "ceramic": make_material("Ceramic_White", (0.97, 0.97, 0.96, 1.0), roughness=0.16),
         "chrome": make_material("Fixture_Chrome", (0.86, 0.88, 0.90, 1.0), roughness=0.14, metallic=0.92),
-        "dark": make_material("Fixture_Dark", (0.19, 0.19, 0.18, 1.0), roughness=0.38, metallic=0.25),
+        "dark": make_material("Fixture_Dark", (0.19, 0.19, 0.18, 1.0), roughness=0.36, metallic=0.25),
         "mirror": make_material("Bath_Mirror", (0.90, 0.93, 0.95, 1.0), roughness=0.06, metallic=0.94),
+        "led_warm": make_material("LED_Warm", (1.0, 0.92, 0.78, 1.0), roughness=0.2, emission=(1.0, 0.86, 0.64, 1.0), emission_strength=2.6),
+        "rug_living": make_material("Rug_Living_Wool", (0.83, 0.80, 0.75, 1.0), roughness=0.96),
+        "rug_master": make_material("Rug_Master_Wool", (0.88, 0.85, 0.80, 1.0), roughness=0.96),
+        "curtain": make_material("Curtain_Linen", (0.80, 0.77, 0.72, 1.0), roughness=0.92),
+        "sheer": make_material("Curtain_Sheer", (0.98, 0.97, 0.94, 1.0), roughness=0.85, alpha=0.58, emission=(1.0, 0.96, 0.90, 1.0), emission_strength=0.18),
+        "terracotta_pot": make_material("Plant_Pot", (0.76, 0.69, 0.62, 1.0), roughness=0.84),
+        "leaf": make_material("Plant_Leaf", (0.28, 0.44, 0.27, 1.0), roughness=0.46),
+        "art_canvas": make_material("Art_Canvas", (0.84, 0.78, 0.70, 1.0), roughness=0.88),
     }
 
-    # 分区地面
     build_floor_object(
         "Floor",
         [
@@ -748,11 +1006,186 @@ def build_apartment_scene(wall_height: float, is_full: bool):
             z_level=FULL_HEIGHT,
             flip=True,
         )
-        build_ceiling_coves(mats, arch_col)
+        build_ceiling_lighting(mats, arch_col)
 
     build_walls_and_details(wall_height, is_full, mats, arch_col)
     build_fixtures_and_plinth(is_full, mats, fix_col)
+    build_wardrobes_and_staging(is_full, mats, fix_col)
     add_anchor_empties(anchor_col)
+
+
+def setup_lightmap_uvs():
+    """为 5 个可换材建筑面生成零重叠第二套 UV（UVLightmap -> glTF TEXCOORD_1）：
+    - 地面三区（Floor / BedroomFloor / WetFloor）精确映射至左下象限 [0.01..0.49, 0.01..0.49]
+    - 天花（Ceiling）精确映射至右下象限 [0.51..0.99, 0.01..0.49]
+    - 全屋墙面（Wall）自动展开并紧凑排布至上半区 [0.01..0.99, 0.51..0.99]
+    """
+    floor_names = ("Floor", "BedroomFloor", "WetFloor")
+    for name in floor_names:
+        obj = bpy.data.objects.get(name)
+        if not obj:
+            continue
+        mesh = obj.data
+        uv2 = mesh.uv_layers.new(name="UVLightmap")
+        for poly in mesh.polygons:
+            for li in poly.loop_indices:
+                v = mesh.vertices[mesh.loops[li].vertex_index].co
+                bp_x = v.x + WIDTH / 2.0
+                bp_z = DEPTH / 2.0 - v.y
+                u = 0.01 + (bp_x / WIDTH) * 0.48
+                vv = 0.01 + (bp_z / DEPTH) * 0.48
+                uv2.data[li].uv = (u, vv)
+
+    ceil_obj = bpy.data.objects.get("Ceiling")
+    if ceil_obj:
+        mesh = ceil_obj.data
+        uv2 = mesh.uv_layers.new(name="UVLightmap")
+        for poly in mesh.polygons:
+            for li in poly.loop_indices:
+                v = mesh.vertices[mesh.loops[li].vertex_index].co
+                bp_x = v.x + WIDTH / 2.0
+                bp_z = DEPTH / 2.0 - v.y
+                u = 0.51 + (bp_x / WIDTH) * 0.48
+                vv = 0.01 + (bp_z / DEPTH) * 0.48
+                uv2.data[li].uv = (u, vv)
+
+    wall_obj = bpy.data.objects.get("Wall")
+    if wall_obj:
+        mesh = wall_obj.data
+        uv2 = mesh.uv_layers.new(name="UVLightmap")
+        mesh.uv_layers.active = uv2
+        bpy.ops.object.select_all(action="DESELECT")
+        wall_obj.select_set(True)
+        bpy.context.view_layer.objects.active = wall_obj
+        bpy.ops.object.mode_set(mode="EDIT")
+        bpy.ops.mesh.select_all(action="SELECT")
+        bpy.ops.uv.smart_project(angle_limit=math.radians(66.0), island_margin=0.012, scale_to_bounds=True)
+        bpy.ops.object.mode_set(mode="OBJECT")
+        # 退出编辑模式后必须重新获取 UV 层引用，确保缩放偏移真正写回 Mesh
+        uv2_fresh = wall_obj.data.uv_layers["UVLightmap"]
+        for d in uv2_fresh.data:
+            d.uv = (0.01 + d.uv.x * 0.98, 0.51 + d.uv.y * 0.48)
+        # 恢复 UVMap 为第 0 套渲染默认纹理通道
+        wall_obj.data.uv_layers.active_index = 0
+
+
+def bake_apartment_cycles_maps():
+    """利用本地 Blender 5.3 Cycles 光追烘焙全屋 AO 与间接日光 GI 光照图，以及固装软装顶点 AO"""
+    t0 = time.time()
+    os.makedirs(TEXTURES_DIR, exist_ok=True)
+    scene = bpy.context.scene
+    scene.render.engine = "CYCLES"
+    scene.cycles.device = "CPU"
+    scene.cycles.use_denoising = True
+    scene.cycles.denoiser = "OPENIMAGEDENOISE"
+    scene.cycles.max_bounces = 6
+    scene.cycles.diffuse_bounces = 4
+    scene.cycles.glossy_bounces = 2
+
+    arch_names = ["Floor", "BedroomFloor", "WetFloor", "Ceiling", "Wall"]
+    arch_objs = [bpy.data.objects[n] for n in arch_names if n in bpy.data.objects]
+
+    # 烘焙期间暂时隐藏玻璃、薄纱与外部底座，让真实太阳光直接穿过南向全景窗与北窗
+    temp_hidden = []
+    for hname in ("WindowGlass", "ShowerGlass", "CurtainSheer", "MaquettePlinth"):
+        ho = bpy.data.objects.get(hname)
+        if ho:
+            ho.hide_render = True
+            temp_hidden.append(ho)
+
+    # 激活 UVLightmap 作为所有建筑面的烘焙目标 UV
+    for obj in arch_objs:
+        uv2 = obj.data.uv_layers.get("UVLightmap")
+        if uv2:
+            obj.data.uv_layers.active = uv2
+
+    saved_mats = {obj: list(obj.data.materials) for obj in arch_objs}
+
+    # ---------- PASS 1: 2048x2048 零噪点光追环境光遮蔽图 (room-ao.jpg) ----------
+    tex_size = 2048
+    ao_img = bpy.data.images.new("RoomAO", width=tex_size, height=tex_size, alpha=False)
+    ao_mat = bpy.data.materials.new("_RoomAOBake")
+    if ao_mat.node_tree is None:
+        ao_mat.use_nodes = True
+    nt = ao_mat.node_tree
+    nt.nodes.clear()
+    n_ao = nt.nodes.new("ShaderNodeAmbientOcclusion")
+    n_ao.samples = 16
+    n_ao.inputs["Distance"].default_value = 1.65
+    n_mix = nt.nodes.new("ShaderNodeMix")
+    n_mix.data_type = "RGBA"
+    # 线性空间暖影调底色，保证白墙转角与柜体下方层次深邃而通透
+    n_mix.inputs["A"].default_value = (0.14, 0.12, 0.10, 1.0)
+    n_mix.inputs["B"].default_value = (1.0, 1.0, 1.0, 1.0)
+    n_em = nt.nodes.new("ShaderNodeEmission")
+    n_out = nt.nodes.new("ShaderNodeOutputMaterial")
+    n_tex = nt.nodes.new("ShaderNodeTexImage")
+    n_tex.image = ao_img
+    nt.links.new(n_ao.outputs["AO"], n_mix.inputs["Factor"])
+    nt.links.new(n_mix.outputs["Result"], n_em.inputs["Color"])
+    nt.links.new(n_em.outputs["Emission"], n_out.inputs["Surface"])
+    nt.nodes.active = n_tex
+
+    scene.cycles.samples = 24
+    scene.render.bake.target = "IMAGE_TEXTURES"
+    scene.render.bake.margin = 14
+    for idx, obj in enumerate(arch_objs):
+        obj.data.materials.clear()
+        obj.data.materials.append(ao_mat)
+        bpy.ops.object.select_all(action="DESELECT")
+        obj.select_set(True)
+        bpy.context.view_layer.objects.active = obj
+        scene.render.bake.use_clear = (idx == 0)
+        bpy.ops.object.bake(type="EMIT")
+
+    ao_path = os.path.join(TEXTURES_DIR, "room-ao.jpg")
+    scene.render.image_settings.file_format = "JPEG"
+    scene.render.image_settings.quality = 92
+    ao_img.save_render(ao_path, scene=scene)
+    print(f"  [Cycles] 已烘焙 2K 全屋光追 AO 贴图：{ao_path} ({os.path.getsize(ao_path) // 1024} KB, {time.time() - t0:.1f}s)")
+
+    # 恢复原材质、恢复第 0 套 UV
+    for obj, orig in saved_mats.items():
+        obj.data.materials.clear()
+        for m in orig:
+            obj.data.materials.append(m)
+        obj.data.uv_layers.active_index = 0
+
+    # ---------- PASS 2: 为固装与软装（窗帘、地毯、衣柜、橱柜、格栅、绿植）烘焙暖调顶点 AO ----------
+    prop_names = [
+        "BuiltInWardrobes", "KitchenBathCabinets", "LivingSideboard", "FeatureWallSlats",
+        "CurtainDrapes", "RugLiving", "RugMaster", "PlantPots", "PlantLeaves",
+        "Baseboards", "CeilingCoves", "DoorFrames", "DoorLeaves",
+    ]
+    prop_objs = [bpy.data.objects[n] for n in prop_names if n in bpy.data.objects]
+    prop_saved = {}
+    for obj in prop_objs:
+        ca = obj.data.color_attributes.new("AO", "BYTE_COLOR", "CORNER")
+        obj.data.color_attributes.active_color = ca
+        obj.data.color_attributes.render_color_index = 0
+        prop_saved[obj] = list(obj.data.materials)
+        obj.data.materials.clear()
+        obj.data.materials.append(ao_mat)
+
+    if prop_objs:
+        scene.cycles.samples = 16
+        scene.render.bake.target = "VERTEX_COLORS"
+        bpy.ops.object.select_all(action="DESELECT")
+        for obj in prop_objs:
+            obj.select_set(True)
+        bpy.context.view_layer.objects.active = prop_objs[0]
+        bpy.ops.object.bake(type="EMIT")
+
+    for obj, orig in prop_saved.items():
+        obj.data.materials.clear()
+        for m in orig:
+            obj.data.materials.append(m)
+
+    for ho in temp_hidden:
+        ho.hide_render = False
+
+    bpy.data.materials.remove(ao_mat)
+    bpy.data.images.remove(ao_img)
 
 
 def export_glb(filepath: str):
@@ -763,7 +1196,9 @@ def export_glb(filepath: str):
         export_yup=True,
         export_apply=True,
         export_normals=True,
+        export_texcoords=True,
         export_materials="EXPORT",
+        export_vertex_color="ACTIVE",
         export_draco_mesh_compression_enable=True,
         export_draco_mesh_compression_level=6,
     )
@@ -773,21 +1208,22 @@ def main():
     os.makedirs(MODELS_DIR, exist_ok=True)
     os.makedirs(BLENDER_DIR, exist_ok=True)
 
-    # 1. 生成完整层高 2.80m 精装模型 + 保存可编辑 .blend 源文件
     build_apartment_scene(FULL_HEIGHT, is_full=True)
+    setup_lightmap_uvs()
+    bake_apartment_cycles_maps()
     blend_path = os.path.join(BLENDER_DIR, "apartment-source.blend")
     bpy.ops.wm.save_as_mainfile(filepath=blend_path)
     full_glb = os.path.join(MODELS_DIR, "room.glb")
     export_glb(full_glb)
 
-    # 2. 生成 1.38m 矮墙剖视精装模型
     build_apartment_scene(CUTAWAY_HEIGHT, is_full=False)
+    setup_lightmap_uvs()
     cutaway_glb = os.path.join(MODELS_DIR, "room-cutaway.glb")
     export_glb(cutaway_glb)
 
-    print(f"[home-decor-3d] 已生成可编辑工程：{blend_path}")
-    print(f"[home-decor-3d] 已导出完整层高模型：{full_glb} ({os.path.getsize(full_glb) // 1024} KB)")
-    print(f"[home-decor-3d] 已导出矮墙剖视模型：{cutaway_glb} ({os.path.getsize(cutaway_glb) // 1024} KB)")
+    print(f"[home-decor-3d] 已生成精装工程：{blend_path}")
+    print(f"[home-decor-3d] 完整层高模型：{full_glb} ({os.path.getsize(full_glb) // 1024} KB)")
+    print(f"[home-decor-3d] 矮墙剖视模型：{cutaway_glb} ({os.path.getsize(cutaway_glb) // 1024} KB)")
 
 
 if __name__ == "__main__":

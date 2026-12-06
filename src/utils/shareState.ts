@@ -1,4 +1,5 @@
 import type {
+  CustomLightingState,
   FurnitureTransform,
   LightingPresetId,
   SurfaceId,
@@ -13,6 +14,7 @@ export interface ShareableScheme {
   ft?: Record<string, FurnitureTransform>
   wm?: WallDisplayMode
   lp?: LightingPresetId
+  cl?: Partial<CustomLightingState>
 }
 
 const HASH_PREFIX = '#s='
@@ -61,6 +63,7 @@ export function readSchemeFromUrl(): ShareableScheme | null {
       ft: parsed.ft,
       wm: parsed.wm,
       lp: parsed.lp,
+      cl: parsed.cl,
     }
   } catch {
     return null

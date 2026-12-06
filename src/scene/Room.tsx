@@ -1,6 +1,6 @@
 import { Line } from '@react-three/drei'
 import type { ThreeEvent } from '@react-three/fiber'
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import {
   APARTMENT_DIMENSIONS,
@@ -15,14 +15,61 @@ import {
 } from '../catalog/floorPlan'
 import { useDecorStore } from '../store/useDecorStore'
 import type { SurfaceId, WallDisplayMode } from '../types/decor'
+import { kelvinToHex } from '../utils/colorTemp'
 import { ApartmentFixtures } from './ApartmentFixtures'
 import { popPointerCursor, pushPointerCursor } from './cursorManager'
+import { enhanceModelMaterialsWithMicroPbr } from './furniturePbrMaps'
 import { LabelSprite } from './LabelSprite'
-import { cloneSceneWithUniqueMaterials, useOptionalGltf } from './useOptionalGltf'
+import {
+  cloneSceneWithUniqueMaterials,
+  resolvePublicUrl,
+  useOptionalGltf,
+} from './useOptionalGltf'
 import { useSurfaceMaterial } from './useSurfaceMaterial'
 
 const HIGHLIGHT_COLOR = '#b55635'
 const TILE_UNIT = APARTMENT_DIMENSIONS.tileUnit
+const FLOOR_SURFACES = new Set<SurfaceId>(['floor', 'bedroomFloor', 'wetFloor'])
+
+let cachedRoomAoTex: THREE.Texture | null = null
+const aoLoader = new THREE.TextureLoader()
+
+function useRoomCyclesAoTexture(): THREE.Texture | null {
+  const [tex, setTex] = useState<THREE.Texture | null>(cachedRoomAoTex)
+
+  useEffect(() => {
+    if (cachedRoomAoTex) {
+      setTex(cachedRoomAoTex)
+      return
+    }
+    let cancelled = false
+    aoLoader.load(
+      resolvePublicUrl('textures/room-ao.jpg'),
+      (loaded) => {
+        if (cancelled) {
+          loaded.dispose()
+          return
+        }
+        loaded.flipY = false
+        loaded.channel = 1
+        loaded.colorSpace = THREE.NoColorSpace
+        loaded.anisotropy = 4
+        loaded.needsUpdate = true
+        cachedRoomAoTex = loaded
+        setTex(loaded)
+      },
+      undefined,
+      () => {
+        // 若无预烘焙贴图则静默跳过，仍由实时 N8AO 渲染
+      }
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  return tex
+}
 
 function matchSurfaceName(name: string): SurfaceId | null {
   const lower = name.trim().toLowerCase()
@@ -565,11 +612,16 @@ export function Room() {
   const selected = useDecorStore((s) => s.selected)
   const selectSurface = useDecorStore((s) => s.selectSurface)
   const wallMode = useDecorStore((s) => s.wallMode)
+  const viewMode = useDecorStore((s) => s.viewMode)
+  const vrClickMode = useDecorStore((s) => s.vrClickMode)
+  const teleportVrToWorld = useDecorStore((s) => s.teleportVrToWorld)
+  const customLighting = useDecorStore((s) => s.customLighting)
   const showRoomLabels = useDecorStore((s) => s.showRoomLabels)
   const roomCustomGlb = useDecorStore((s) => s.roomCustomGlb)
   const setRoomGlbReport = useDecorStore((s) => s.setRoomGlbReport)
 
   const selectedSurface = selected?.kind === 'surface' ? selected.id : null
+  const effectiveWallMode: WallDisplayMode = viewMode === 'vr' ? 'full' : wallMode
 
   const wallMaterial = useSurfaceMaterial('wall', selectedSurface === 'wall')
   const floorMaterial = useSurfaceMaterial('floor', selectedSurface === 'floor')
@@ -580,12 +632,18 @@ export function Room() {
   const wetFloorMaterial = useSurfaceMaterial('wetFloor', selectedSurface === 'wetFloor')
   const ceilingMaterial = useSurfaceMaterial('ceiling', selectedSurface === 'ceiling')
 
-  const defaultRoomGlbUrl = wallMode === 'cutaway' ? '/models/room-cutaway.glb' : '/models/room.glb'
+  const roomAoTex = useRoomCyclesAoTexture()
+  const vrMarkerRef = useRef<THREE.Group>(null)
+  const [vrMarkerVisible, setVrMarkerVisible] = useState(false)
+
+  const defaultRoomGlbUrl =
+    effectiveWallMode === 'cutaway' ? '/models/room-cutaway.glb' : '/models/room.glb'
   const roomGltf = useOptionalGltf(roomCustomGlb?.url ?? defaultRoomGlbUrl)
 
   const glbInspection = useMemo(() => {
     if (!roomGltf) return null
     const cloned = cloneSceneWithUniqueMaterials(roomGltf.scene)
+    enhanceModelMaterialsWithMicroPbr(cloned)
     const meshNames: string[] = []
     const matched = new Set<SurfaceId>()
 
@@ -596,9 +654,29 @@ export function Room() {
         if (surface) {
           node.userData.surfaceId = surface
           matched.add(surface)
-        } else if (/glass|mirror|cove/i.test(node.name)) {
+        } else if (/glass|mirror|cove|curtain|rug|led|downlight|art|leaf|soil/i.test(node.name)) {
           node.castShadow = false
-          node.receiveShadow = true
+          node.receiveShadow = !/led|downlight|glass/i.test(node.name)
+        }
+        if (/curtain/i.test(node.name)) {
+          const mats = Array.isArray(node.material) ? node.material : [node.material]
+          for (const m of mats) {
+            if (m) m.side = THREE.FrontSide
+          }
+        }
+        if (/plantleaves/i.test(node.name)) {
+          const mats = Array.isArray(node.material) ? node.material : [node.material]
+          for (const m of mats) {
+            if (m) m.side = THREE.DoubleSide
+          }
+        }
+        if (/coveled|accentled|led_warm/i.test(node.name)) {
+          const mats = Array.isArray(node.material) ? node.material : [node.material]
+          for (const m of mats) {
+            if (m instanceof THREE.MeshStandardMaterial) {
+              m.toneMapped = false
+            }
+          }
         }
       }
     })
@@ -631,6 +709,14 @@ export function Room() {
 
   const glbRoom = glbInspection?.scene ?? null
 
+  // 退出 VR 或切编辑模式时隐藏地面落脚点圆环
+  useEffect(() => {
+    if (viewMode !== 'vr' || vrClickMode !== 'walk') {
+      setVrMarkerVisible(false)
+    }
+  }, [viewMode, vrClickMode])
+
+  // 将 Blender Cycles 烘焙的 2K 光追 AO 贴图无缝叠加至所有 5 个可替换表面（换任何瓷砖/木地板/墙漆均自动保留光追立体阴影）
   useEffect(() => {
     if (!glbRoom) return
     const materialMap: Record<SurfaceId, THREE.MeshStandardMaterial> = {
@@ -640,22 +726,74 @@ export function Room() {
       wetFloor: wetFloorMaterial,
       ceiling: ceilingMaterial,
     }
+    const useBakedAo = Boolean(roomAoTex) && !roomCustomGlb
+
     glbRoom.traverse((node) => {
       if (node instanceof THREE.Mesh) {
         const surface = node.userData.surfaceId as SurfaceId | undefined
         if (surface) {
-          node.material = materialMap[surface]
+          const mat = materialMap[surface]
+          const hasUv1 = Boolean(node.geometry?.getAttribute('uv1'))
+          const allowSurfaceAo =
+            useBakedAo &&
+            hasUv1 &&
+            (effectiveWallMode === 'full' || FLOOR_SURFACES.has(surface))
+          if (mat.aoMap !== (allowSurfaceAo ? roomAoTex : null)) {
+            mat.aoMap = allowSurfaceAo ? roomAoTex : null
+            mat.aoMapIntensity = FLOOR_SURFACES.has(surface) ? 0.78 : 0.84
+            mat.needsUpdate = true
+          }
+          node.material = mat
           node.receiveShadow = true
           node.castShadow = false
         }
       }
     })
-  }, [bedroomFloorMaterial, ceilingMaterial, floorMaterial, glbRoom, wallMaterial, wetFloorMaterial])
+  }, [
+    bedroomFloorMaterial,
+    ceilingMaterial,
+    effectiveWallMode,
+    floorMaterial,
+    glbRoom,
+    roomAoTex,
+    roomCustomGlb,
+    wallMaterial,
+    wetFloorMaterial,
+  ])
+
+  // 实时同步隐藏灯槽 LED 与背景墙洗墙灯带的开关、色温与亮度
+  useEffect(() => {
+    if (!glbRoom) return
+    const hex = kelvinToHex(customLighting.kelvin)
+    const on = customLighting.coveLedOn
+    const intensity = on ? Math.max(0.45, 2.45 * customLighting.interiorBrightness) : 0
+
+    glbRoom.traverse((node) => {
+      if (!(node instanceof THREE.Mesh)) return
+      if (!/coveled|accentled/i.test(node.name)) return
+      const mats = Array.isArray(node.material) ? node.material : [node.material]
+      for (const m of mats) {
+        if (!(m instanceof THREE.MeshStandardMaterial)) continue
+        m.emissive.set(hex)
+        m.emissiveIntensity = intensity
+        m.color.set(on ? '#fff6e8' : '#c8c4bc')
+        m.toneMapped = !on
+        m.needsUpdate = true
+      }
+    })
+  }, [
+    customLighting.coveLedOn,
+    customLighting.interiorBrightness,
+    customLighting.kelvin,
+    glbRoom,
+  ])
 
   const wallHeight =
-    wallMode === 'cutaway'
+    effectiveWallMode === 'cutaway'
       ? APARTMENT_DIMENSIONS.cutawayHeight
       : APARTMENT_DIMENSIONS.height
+
+  const isVrWalkClick = viewMode === 'vr' && vrClickMode === 'walk'
 
   if (glbRoom) {
     return (
@@ -665,9 +803,25 @@ export function Room() {
           onClick={(e: ThreeEvent<MouseEvent>) => {
             if (e.delta > 5) return
             const surface = e.object.userData.surfaceId as SurfaceId | undefined
-            if (surface) {
+            if (!surface) return
+            e.stopPropagation()
+            if (isVrWalkClick && FLOOR_SURFACES.has(surface)) {
+              teleportVrToWorld(e.point.x, e.point.z)
+              return
+            }
+            selectSurface(surface)
+          }}
+          onPointerMove={(e: ThreeEvent<PointerEvent>) => {
+            if (!isVrWalkClick) return
+            const surface = e.object.userData.surfaceId as SurfaceId | undefined
+            if (surface && FLOOR_SURFACES.has(surface)) {
               e.stopPropagation()
-              selectSurface(surface)
+              if (vrMarkerRef.current) {
+                vrMarkerRef.current.position.set(e.point.x, 0.016, e.point.z)
+              }
+              if (!vrMarkerVisible) setVrMarkerVisible(true)
+            } else if (vrMarkerVisible) {
+              setVrMarkerVisible(false)
             }
           }}
           onPointerOver={(e: ThreeEvent<PointerEvent>) => {
@@ -681,8 +835,25 @@ export function Room() {
               e.stopPropagation()
               popPointerCursor()
             }
+            if (vrMarkerVisible) setVrMarkerVisible(false)
           }}
         />
+
+        {/* VR 地面落脚点指示环（点击地板即可平滑走过去） */}
+        <group ref={vrMarkerRef} visible={isVrWalkClick && vrMarkerVisible}>
+          <mesh rotation={[-Math.PI / 2, 0, 0]}>
+            <ringGeometry args={[0.17, 0.23, 36]} />
+            <meshBasicMaterial color="#ffffff" transparent opacity={0.9} depthWrite={false} />
+          </mesh>
+          <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.002, 0]}>
+            <ringGeometry args={[0.14, 0.175, 36]} />
+            <meshBasicMaterial color="#b55635" transparent opacity={0.95} depthWrite={false} />
+          </mesh>
+          <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.003, 0]}>
+            <circleGeometry args={[0.045, 24]} />
+            <meshBasicMaterial color="#ffffff" transparent opacity={0.92} depthWrite={false} />
+          </mesh>
+        </group>
 
         {/* 选中地面分区高亮轮廓 */}
         {FLOOR_ZONES.map((zone) => {
@@ -750,7 +921,7 @@ export function Room() {
         ceiling: ceilingMaterial,
       }}
       selectedSurface={selectedSurface}
-      wallMode={wallMode}
+      wallMode={effectiveWallMode}
       showRoomLabels={showRoomLabels}
       onSelectSurface={selectSurface}
     />

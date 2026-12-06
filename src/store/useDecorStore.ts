@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
 import { ANCHORS, getAnchorById } from '../catalog/anchors'
-import { APARTMENT_DIMENSIONS } from '../catalog/floorPlan'
+import { APARTMENT_DIMENSIONS, toWorldX, toWorldZ } from '../catalog/floorPlan'
 import { DEFAULT_FURNITURE_CHOICE, getFurnitureById } from '../catalog/furniture'
 import {
   DEFAULT_SURFACE_MATERIAL,
@@ -13,7 +13,10 @@ import {
 } from '../catalog/materials'
 import type {
   CameraPresetId,
+  CeilingLightStyle,
   CustomGlbAsset,
+  CustomLightingState,
+  DockTab,
   FurnitureTextureReport,
   FurnitureTransform,
   LightingPresetId,
@@ -24,6 +27,8 @@ import type {
   ToastNotice,
   TransformGizmoMode,
   UploadedImage,
+  ViewMode,
+  VrPose,
   WallDisplayMode,
 } from '../types/decor'
 import {
@@ -33,6 +38,76 @@ import {
   type ShareableScheme,
 } from '../utils/shareState'
 
+export const DEFAULT_CUSTOM_LIGHTING: CustomLightingState = {
+  ceilingStyle: 'linear-brass',
+  kelvin: 3200,
+  interiorBrightness: 1.0,
+  sunBrightness: 1.0,
+  coveLedOn: true,
+  mainLightsOn: true,
+  accentLampsOn: true,
+}
+
+export const LIGHTING_PRESET_PATCHES: Record<LightingPresetId, Partial<CustomLightingState>> = {
+  daylight: {
+    kelvin: 3400,
+    interiorBrightness: 0.92,
+    sunBrightness: 1.05,
+    coveLedOn: true,
+    mainLightsOn: true,
+    accentLampsOn: true,
+  },
+  warm: {
+    kelvin: 2850,
+    interiorBrightness: 1.15,
+    sunBrightness: 0.62,
+    coveLedOn: true,
+    mainLightsOn: true,
+    accentLampsOn: true,
+  },
+  night: {
+    kelvin: 2750,
+    interiorBrightness: 1.38,
+    sunBrightness: 0.0,
+    coveLedOn: true,
+    mainLightsOn: true,
+    accentLampsOn: true,
+  },
+  studio: {
+    kelvin: 4800,
+    interiorBrightness: 0.85,
+    sunBrightness: 1.12,
+    coveLedOn: true,
+    mainLightsOn: true,
+    accentLampsOn: false,
+  },
+}
+
+export const DEFAULT_VR_POSE: VrPose = {
+  x: toWorldX(1.65),
+  z: toWorldZ(10.35),
+  eyeHeight: 1.6,
+  yaw: -0.68,
+  pitch: -0.04,
+}
+
+/**
+ * 将世界坐标严格约束在三室两厅 L 型户型室内可行走范围内，防止穿出外墙
+ */
+export function clampVrWorldPos(worldX: number, worldZ: number): [number, number] {
+  let bpX = Math.max(0.26, Math.min(APARTMENT_DIMENSIONS.width - 0.26, worldX + APARTMENT_DIMENSIONS.width / 2))
+  let bpZ = Math.max(0.26, Math.min(APARTMENT_DIMENSIONS.depth - 0.26, worldZ + APARTMENT_DIMENSIONS.depth / 2))
+  // 西北厨房外侧缺口边界（bpZ < 2.50 时只能留在厨房 bpX <= 2.74 内）
+  if (bpZ < 2.50 && bpX > 2.74) {
+    if (2.50 - bpZ < bpX - 2.74) {
+      bpZ = 2.50
+    } else {
+      bpX = 2.74
+    }
+  }
+  return [toWorldX(bpX), toWorldZ(bpZ)]
+}
+
 interface PersistedSlice {
   surfaceMaterial: Record<SurfaceId, string>
   surfaceRepeat: Record<SurfaceId, [number, number]>
@@ -40,10 +115,25 @@ interface PersistedSlice {
   furnitureTransforms: Record<string, FurnitureTransform>
   wallMode: WallDisplayMode
   lightingPreset: LightingPresetId
+  customLighting: CustomLightingState
+}
+
+export interface VrTeleportTarget {
+  x: number
+  z: number
+  yaw?: number
+  seq: number
 }
 
 interface DecorStoreState extends PersistedSlice {
   selected: Selection
+  activeTab: DockTab
+  viewMode: ViewMode
+  vrPose: VrPose
+  vrClickMode: 'walk' | 'edit'
+  vrTeleportTarget: VrTeleportTarget | null
+  draggingFurnitureId: string | null
+
   surfaceUpload: Record<SurfaceId, string | null>
   surfaceUploadRepeat: Record<SurfaceId, [number, number]>
   previousSurfaceMaterial: Partial<Record<SurfaceId, string>>
@@ -54,6 +144,7 @@ interface DecorStoreState extends PersistedSlice {
   cameraPreset: CameraPresetId
   cameraTrigger: number
   showRoomLabels: boolean
+  renderQuality: 'high' | 'fast'
   transformMode: TransformGizmoMode
   snapToGrid: boolean
   gizmoDragging: boolean
@@ -67,6 +158,15 @@ interface DecorStoreState extends PersistedSlice {
   setSelected: (selection: Selection) => void
   selectSurface: (surface: SurfaceId) => void
   selectFurniture: (anchorId: string) => void
+  setActiveTab: (tab: DockTab) => void
+  setViewMode: (mode: ViewMode) => void
+  enterVrAt: (bpX: number, bpZ: number, yaw?: number) => void
+  teleportVrToWorld: (x: number, z: number, yaw?: number) => void
+  setVrPose: (partial: Partial<VrPose>) => void
+  setVrEyeHeight: (eyeHeight: number) => void
+  setVrClickMode: (mode: 'walk' | 'edit') => void
+  setDraggingFurnitureId: (anchorId: string | null) => void
+
   setSurfaceMaterial: (surface: SurfaceId, materialId: string) => void
   setSurfaceRepeat: (surface: SurfaceId, repeat: [number, number]) => void
   setFurnitureChoice: (anchorId: string, furnitureId: string) => void
@@ -88,7 +188,10 @@ interface DecorStoreState extends PersistedSlice {
   triggerCameraPreset: (preset: CameraPresetId) => void
   setWallMode: (mode: WallDisplayMode) => void
   setLightingPreset: (preset: LightingPresetId) => void
+  applyLightingPreset: (preset: LightingPresetId) => void
+  setCustomLighting: (partial: Partial<CustomLightingState>) => void
   toggleRoomLabels: () => void
+  toggleRenderQuality: () => void
   buildShareUrl: () => { url: string; hasLocalSessionAssets: boolean }
   showToast: (message: string, tone?: ToastNotice['tone']) => void
   clearToast: () => void
@@ -180,6 +283,34 @@ function clampRepeatValue(value: number): number {
   return Math.min(12, Math.max(0.5, Math.round(value * 2) / 2))
 }
 
+const VALID_CEILING_STYLES: CeilingLightStyle[] = [
+  'linear-brass',
+  'ring-halo',
+  'molecular-globe',
+  'track-minimal',
+]
+
+function sanitizeCustomLighting(raw: Partial<CustomLightingState> | undefined): CustomLightingState {
+  const base = { ...DEFAULT_CUSTOM_LIGHTING }
+  if (!raw || typeof raw !== 'object') return base
+  if (raw.ceilingStyle && VALID_CEILING_STYLES.includes(raw.ceilingStyle)) {
+    base.ceilingStyle = raw.ceilingStyle
+  }
+  if (Number.isFinite(raw.kelvin)) {
+    base.kelvin = Math.max(2700, Math.min(5500, Math.round(raw.kelvin! / 50) * 50))
+  }
+  if (Number.isFinite(raw.interiorBrightness)) {
+    base.interiorBrightness = Math.max(0, Math.min(1.8, Math.round(raw.interiorBrightness! * 100) / 100))
+  }
+  if (Number.isFinite(raw.sunBrightness)) {
+    base.sunBrightness = Math.max(0, Math.min(1.6, Math.round(raw.sunBrightness! * 100) / 100))
+  }
+  if (typeof raw.coveLedOn === 'boolean') base.coveLedOn = raw.coveLedOn
+  if (typeof raw.mainLightsOn === 'boolean') base.mainLightsOn = raw.mainLightsOn
+  if (typeof raw.accentLampsOn === 'boolean') base.accentLampsOn = raw.accentLampsOn
+  return base
+}
+
 function sanitizePersisted(raw: Partial<PersistedSlice> | undefined): PersistedSlice {
   const surfaceMaterial = createInitialSurfaceMaterials()
   const surfaceRepeat = createInitialSurfaceRepeats()
@@ -233,10 +364,13 @@ function sanitizePersisted(raw: Partial<PersistedSlice> | undefined): PersistedS
   if (
     raw?.lightingPreset === 'daylight' ||
     raw?.lightingPreset === 'warm' ||
+    raw?.lightingPreset === 'night' ||
     raw?.lightingPreset === 'studio'
   ) {
     lightingPreset = raw.lightingPreset
   }
+
+  const customLighting = sanitizeCustomLighting(raw?.customLighting)
 
   return {
     surfaceMaterial,
@@ -245,6 +379,7 @@ function sanitizePersisted(raw: Partial<PersistedSlice> | undefined): PersistedS
     furnitureTransforms,
     wallMode,
     lightingPreset,
+    customLighting,
   }
 }
 
@@ -256,16 +391,25 @@ function schemeToPersistedPatch(scheme: ShareableScheme): Partial<PersistedSlice
     furnitureTransforms: scheme.ft,
     wallMode: scheme.wm,
     lightingPreset: scheme.lp,
+    customLighting: scheme.cl ? sanitizeCustomLighting(scheme.cl) : undefined,
   }
 }
 
 const initialSharedScheme = readSchemeFromUrl()
 let toastSeq = 1
+let teleportSeq = 1
 
 export const useDecorStore = create<DecorStoreState>()(
   persist(
     (set, get) => ({
       selected: null,
+      activeTab: 'materials',
+      viewMode: 'orbit',
+      vrPose: { ...DEFAULT_VR_POSE },
+      vrClickMode: 'walk',
+      vrTeleportTarget: null,
+      draggingFurnitureId: null,
+
       surfaceMaterial: createInitialSurfaceMaterials(),
       surfaceRepeat: createInitialSurfaceRepeats(),
       surfaceUpload: createInitialSurfaceUploads(),
@@ -277,11 +421,13 @@ export const useDecorStore = create<DecorStoreState>()(
       furnitureTextureReport: createInitialAnchorNullMap<FurnitureTextureReport>(),
       uploads: {},
       uploadOrder: [],
-      cameraPreset: 'overview',
+      cameraPreset: 'living',
       cameraTrigger: 0,
       wallMode: 'full',
       lightingPreset: 'daylight',
-      showRoomLabels: true,
+      customLighting: { ...DEFAULT_CUSTOM_LIGHTING },
+      showRoomLabels: false,
+      renderQuality: 'high',
       transformMode: 'off',
       snapToGrid: true,
       gizmoDragging: false,
@@ -293,7 +439,7 @@ export const useDecorStore = create<DecorStoreState>()(
       toast: initialSharedScheme
         ? {
             id: ++toastSeq,
-            message: '已加载分享的装修方案，可继续自由换材与调整家具位置',
+            message: '已加载分享的装修方案，可自由换材、调光与拖动家具',
             tone: 'info',
           }
         : null,
@@ -301,22 +447,94 @@ export const useDecorStore = create<DecorStoreState>()(
       setSelected: (selection) =>
         set((state) => ({
           selected: selection,
-          transformMode:
-            selection?.kind === 'furniture' ? state.transformMode : 'off',
+          activeTab:
+            selection?.kind === 'surface'
+              ? 'materials'
+              : selection?.kind === 'furniture'
+                ? 'furniture'
+                : state.activeTab,
+          transformMode: selection?.kind === 'furniture' ? state.transformMode : 'off',
           gizmoDragging: false,
+          draggingFurnitureId: null,
         })),
 
       selectSurface: (surface) =>
         set({
           selected: { kind: 'surface', id: surface },
+          activeTab: 'materials',
           transformMode: 'off',
           gizmoDragging: false,
+          draggingFurnitureId: null,
         }),
 
       selectFurniture: (anchorId) =>
         set({
           selected: { kind: 'furniture', anchorId },
+          activeTab: 'furniture',
           gizmoDragging: false,
+        }),
+
+      setActiveTab: (tab) => set({ activeTab: tab }),
+
+      setViewMode: (mode) =>
+        set((state) => ({
+          viewMode: mode,
+          wallMode: mode === 'vr' ? 'full' : state.wallMode,
+          transformMode: 'off',
+          gizmoDragging: false,
+          draggingFurnitureId: null,
+          vrTeleportTarget: null,
+        })),
+
+      enterVrAt: (bpX, bpZ, yaw) => {
+        const [wx, wz] = clampVrWorldPos(toWorldX(bpX), toWorldZ(bpZ))
+        const state = get()
+        if (state.viewMode === 'vr') {
+          set({
+            vrTeleportTarget: { x: wx, z: wz, yaw, seq: ++teleportSeq },
+          })
+        } else {
+          set({
+            viewMode: 'vr',
+            wallMode: 'full',
+            transformMode: 'off',
+            gizmoDragging: false,
+            draggingFurnitureId: null,
+            vrTeleportTarget: null,
+            vrPose: {
+              ...state.vrPose,
+              x: wx,
+              z: wz,
+              yaw: yaw ?? state.vrPose.yaw,
+              pitch: -0.04,
+            },
+          })
+        }
+      },
+
+      teleportVrToWorld: (x, z, yaw) => {
+        const [cx, cz] = clampVrWorldPos(x, z)
+        set({
+          vrTeleportTarget: { x: cx, z: cz, yaw, seq: ++teleportSeq },
+        })
+      },
+
+      setVrPose: (partial) =>
+        set((state) => ({
+          vrPose: { ...state.vrPose, ...partial },
+        })),
+
+      setVrEyeHeight: (eyeHeight) =>
+        set((state) => ({
+          vrPose: { ...state.vrPose, eyeHeight },
+        })),
+
+      setVrClickMode: (mode) => set({ vrClickMode: mode }),
+
+      setDraggingFurnitureId: (anchorId) =>
+        set({
+          draggingFurnitureId: anchorId,
+          gizmoDragging: Boolean(anchorId),
         }),
 
       setSurfaceMaterial: (surface, materialId) => {
@@ -419,6 +637,7 @@ export const useDecorStore = create<DecorStoreState>()(
         if (!upload) return
         set((state) => ({
           selected: { kind: 'surface', id: surface },
+          activeTab: 'materials',
           transformMode: 'off',
           previousSurfaceMaterial: {
             ...state.previousSurfaceMaterial,
@@ -465,6 +684,7 @@ export const useDecorStore = create<DecorStoreState>()(
         if (!upload) return
         set((state) => ({
           selected: { kind: 'furniture', anchorId },
+          activeTab: 'furniture',
           furnitureUpload: {
             ...state.furnitureUpload,
             [anchorId]: uploadId,
@@ -554,6 +774,8 @@ export const useDecorStore = create<DecorStoreState>()(
 
       triggerCameraPreset: (preset) => {
         set((state) => ({
+          viewMode: 'orbit',
+          vrTeleportTarget: null,
           cameraPreset: preset,
           cameraTrigger: state.cameraTrigger + 1,
         }))
@@ -561,9 +783,42 @@ export const useDecorStore = create<DecorStoreState>()(
 
       setWallMode: (mode) => set({ wallMode: mode }),
 
-      setLightingPreset: (preset) => set({ lightingPreset: preset }),
+      setLightingPreset: (preset) => {
+        const patch = LIGHTING_PRESET_PATCHES[preset]
+        set((state) => ({
+          lightingPreset: preset,
+          customLighting: {
+            ...state.customLighting,
+            ...patch,
+          },
+        }))
+      },
+
+      applyLightingPreset: (preset) => {
+        const patch = LIGHTING_PRESET_PATCHES[preset]
+        set((state) => ({
+          lightingPreset: preset,
+          customLighting: {
+            ...state.customLighting,
+            ...patch,
+          },
+        }))
+      },
+
+      setCustomLighting: (partial) =>
+        set((state) => ({
+          customLighting: sanitizeCustomLighting({
+            ...state.customLighting,
+            ...partial,
+          }),
+        })),
 
       toggleRoomLabels: () => set((state) => ({ showRoomLabels: !state.showRoomLabels })),
+
+      toggleRenderQuality: () =>
+        set((state) => ({
+          renderQuality: state.renderQuality === 'high' ? 'fast' : 'high',
+        })),
 
       buildShareUrl: () => {
         const s = get()
@@ -584,6 +839,21 @@ export const useDecorStore = create<DecorStoreState>()(
             fc[anchor.id] = s.furnitureChoice[anchor.id]
           }
         }
+        const cl: Partial<CustomLightingState> = {}
+        const defCl = DEFAULT_CUSTOM_LIGHTING
+        if (s.customLighting.ceilingStyle !== defCl.ceilingStyle) cl.ceilingStyle = s.customLighting.ceilingStyle
+        if (s.customLighting.kelvin !== defCl.kelvin) cl.kelvin = s.customLighting.kelvin
+        if (s.customLighting.interiorBrightness !== defCl.interiorBrightness) {
+          cl.interiorBrightness = s.customLighting.interiorBrightness
+        }
+        if (s.customLighting.sunBrightness !== defCl.sunBrightness) {
+          cl.sunBrightness = s.customLighting.sunBrightness
+        }
+        if (s.customLighting.coveLedOn !== defCl.coveLedOn) cl.coveLedOn = s.customLighting.coveLedOn
+        if (s.customLighting.mainLightsOn !== defCl.mainLightsOn) cl.mainLightsOn = s.customLighting.mainLightsOn
+        if (s.customLighting.accentLampsOn !== defCl.accentLampsOn) {
+          cl.accentLampsOn = s.customLighting.accentLampsOn
+        }
 
         const scheme: ShareableScheme = {
           v: 2,
@@ -593,6 +863,7 @@ export const useDecorStore = create<DecorStoreState>()(
           ...(Object.keys(s.furnitureTransforms).length > 0 ? { ft: s.furnitureTransforms } : {}),
           ...(s.wallMode !== 'full' ? { wm: s.wallMode } : {}),
           ...(s.lightingPreset !== 'daylight' ? { lp: s.lightingPreset } : {}),
+          ...(Object.keys(cl).length > 0 ? { cl } : {}),
         }
 
         const url = encodeSchemeToUrl(scheme)
@@ -627,6 +898,12 @@ export const useDecorStore = create<DecorStoreState>()(
 
         set((state) => ({
           selected: null,
+          activeTab: 'materials',
+          viewMode: 'orbit',
+          vrPose: { ...DEFAULT_VR_POSE },
+          vrClickMode: 'walk',
+          vrTeleportTarget: null,
+          draggingFurnitureId: null,
           surfaceMaterial: createInitialSurfaceMaterials(),
           surfaceRepeat: createInitialSurfaceRepeats(),
           surfaceUpload: createInitialSurfaceUploads(),
@@ -638,10 +915,11 @@ export const useDecorStore = create<DecorStoreState>()(
           furnitureTextureReport: createInitialAnchorNullMap<FurnitureTextureReport>(),
           uploads: {},
           uploadOrder: [],
-          cameraPreset: 'overview',
+          cameraPreset: 'living',
           cameraTrigger: state.cameraTrigger + 1,
           wallMode: 'full',
           lightingPreset: 'daylight',
+          customLighting: { ...DEFAULT_CUSTOM_LIGHTING },
           transformMode: 'off',
           gizmoDragging: false,
           roomCustomGlb: null,
@@ -650,7 +928,7 @@ export const useDecorStore = create<DecorStoreState>()(
           furnitureModelReport: createInitialAnchorNullMap<ModelInspectionReport>(),
           toast: {
             id: ++toastSeq,
-            message: '已恢复默认全屋样板间搭配与摆位',
+            message: '已恢复默认全屋样板间搭配、灯光与摆位',
             tone: 'success',
           },
         }))
@@ -666,7 +944,7 @@ export const useDecorStore = create<DecorStoreState>()(
       },
     }),
     {
-      name: 'home-decor-3d:v2-apartment',
+      name: 'home-decor-3d:v4-vr',
       storage: createJSONStorage(() => localStorage),
       partialize: (state): PersistedSlice => ({
         surfaceMaterial: state.surfaceMaterial,
@@ -675,10 +953,10 @@ export const useDecorStore = create<DecorStoreState>()(
         furnitureTransforms: state.furnitureTransforms,
         wallMode: state.wallMode,
         lightingPreset: state.lightingPreset,
+        customLighting: state.customLighting,
       }),
       merge: (persistedState, currentState) => {
         const persisted = sanitizePersisted(persistedState as Partial<PersistedSlice> | undefined)
-        // 如果通过公网分享链接打开，以分享链接中的方案优先覆盖初始状态
         if (initialSharedScheme) {
           const shared = sanitizePersisted(schemeToPersistedPatch(initialSharedScheme))
           return {
