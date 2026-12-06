@@ -14,15 +14,15 @@ export const FURNITURE: FurnitureAsset[] = [
   // 沙发（3 件，严格 1:1 真实客厅人体工学尺寸，为 34.7㎡ 横厅保留宽敞过道与 4m 观影距）
   {
     id: 'sofa-nordic-linen',
-    name: '北欧亚麻直排大三人沙发',
-    subtitle: '2.56m 标准宽体燕麦粗亚麻实拍织纹，Blender 布料模拟充气抱枕与滚边座垫',
+    name: '北欧亚麻直排标准三人沙发',
+    subtitle: '2.51m 精准尺度燕麦粗亚麻实拍织纹，Blender 布料模拟充气抱枕与滚边座垫',
     category: 'sofa',
     modelUrl: '/models/sofa-nordic-linen.glb',
     swatchColor: '#cfc5b4',
     secondaryColor: '#a6825b',
     replaceableMaterials: ['Fabric', 'Wood'],
-    dimensions: '256 × 92 × 80 cm',
-    baseDimensionsCm: [256, 92, 80],
+    dimensions: '251 × 89 × 80 cm',
+    baseDimensionsCm: [251, 89, 80],
   },
   {
     id: 'sofa-modular-boucle',
@@ -89,14 +89,14 @@ export const FURNITURE: FurnitureAsset[] = [
   {
     id: 'table-dining-oak',
     name: '实木餐桌 + 实扫拉扣真皮四椅组',
-    subtitle: '1.48m 白橡木四人餐桌配四把标准人体工学真皮拉扣餐椅（舒展适配 6.9㎡ 餐厅）',
+    subtitle: '1.50m 白橡木四人餐桌配四把半推进式拉扣真皮餐椅（总占地 150×128cm，沙发后动线宽裕）',
     category: 'table',
     modelUrl: '/models/table-dining-oak.glb',
     swatchColor: '#c49d73',
     secondaryColor: '#6d503a',
     replaceableMaterials: ['Wood', 'Fabric'],
-    dimensions: '148 × 84 × 75 cm',
-    baseDimensionsCm: [148, 84, 75],
+    dimensions: '150 × 128 × 80 cm',
+    baseDimensionsCm: [150, 128, 80],
   },
 
   // 单椅（2 件 — 严格标准 Eames 尺寸）
@@ -202,6 +202,18 @@ export const FURNITURE: FurnitureAsset[] = [
     dimensions: '282 × 208 × 104 cm',
     baseDimensionsCm: [282, 208, 104],
   },
+  {
+    id: 'bed-guest-150',
+    name: '次卧 1.5m 原木软包标准床',
+    subtitle: '1.5m 标准床架（164×198cm），专为 8.3~8.6㎡ 次卧精确适配，零穿墙且留足衣柜通道',
+    category: 'bed',
+    modelUrl: '/models/bed-guest-150.glb',
+    swatchColor: '#d9d3c7',
+    secondaryColor: '#8fa08c',
+    replaceableMaterials: ['Fabric', 'Wood'],
+    dimensions: '164 × 198 × 107 cm',
+    baseDimensionsCm: [164, 198, 107],
+  },
 
   // 盆栽绿植（3 件 — 精准室内 28~32cm 盆径比例，可独立拖动/缩放/删除）
   {
@@ -250,11 +262,33 @@ export const DEFAULT_FURNITURE_CHOICE: Record<string, string> = {
   cabinet: 'cabinet-oak-media',
   dining: 'table-dining-oak',
   masterBed: 'bed-nordic-oak',
-  guestBed1: 'bed-cloud-fabric',
-  guestBed2: 'bed-nordic-oak',
+  guestBed1: 'bed-guest-150',
+  guestBed2: 'bed-guest-150',
   plantBalcony: 'plant-terracotta-tree',
   plantLiving: 'plant-caladium-pot',
 }
+
+export interface FurnitureFinishOption {
+  id: string
+  name: string
+  swatch: string
+  color: string
+  roughness: number
+  metalness: number
+  isFabric?: boolean
+}
+
+export const FURNITURE_FINISH_OPTIONS: FurnitureFinishOption[] = [
+  { id: 'default', name: '模型原色', swatch: '#ebe5db', color: '', roughness: 0.9, metalness: 0 },
+  { id: 'linen-oat', name: '燕麦亚麻', swatch: '#dfd6c8', color: '#e3dacb', roughness: 0.95, metalness: 0, isFabric: true },
+  { id: 'linen-cream', name: '奶油羊羔绒', swatch: '#f1ece2', color: '#f3eee5', roughness: 0.96, metalness: 0, isFabric: true },
+  { id: 'linen-greige', name: '高级暖灰布', swatch: '#aba59c', color: '#b4aea5', roughness: 0.95, metalness: 0, isFabric: true },
+  { id: 'linen-sage', name: '莫兰迪雾绿', swatch: '#8b9987', color: '#94a390', roughness: 0.95, metalness: 0, isFabric: true },
+  { id: 'leather-cognac', name: '焦糖鞍革', swatch: '#9c5b3b', color: '#a56342', roughness: 0.62, metalness: 0.02 },
+  { id: 'wood-oak', name: '天然白橡', swatch: '#c6a27b', color: '#d4b28a', roughness: 0.56, metalness: 0.02 },
+  { id: 'wood-walnut', name: '烟熏黑胡桃', swatch: '#624533', color: '#6f503c', roughness: 0.54, metalness: 0.02 },
+  { id: 'matte-charcoal', name: '曜石炭黑', swatch: '#353432', color: '#3e3d3b', roughness: 0.68, metalness: 0.04 },
+]
 
 export function getFurnitureById(id: string): FurnitureAsset | undefined {
   return FURNITURE.find((item) => item.id === id)

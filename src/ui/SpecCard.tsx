@@ -4,6 +4,7 @@ import {
   ARTWORK_OPTIONS,
   BUILTIN_DECOR_SPECS,
   CURTAIN_OPTIONS,
+  DOOR_OPTIONS,
   findOptionOrFirst,
   RUG_OPTIONS,
   SIDEBOARD_OPTIONS,
@@ -18,8 +19,16 @@ import {
   getRoomAtWorldPos,
   getRoomById,
 } from '../catalog/floorPlan'
-import { CATEGORY_LABELS, getFurnitureOrFallback } from '../catalog/furniture'
-import { getMaterialOrFallback, SURFACE_LABELS } from '../catalog/materials'
+import {
+  CATEGORY_LABELS,
+  FURNITURE_FINISH_OPTIONS,
+  getFurnitureOrFallback,
+} from '../catalog/furniture'
+import {
+  getMaterialOrFallback,
+  getMaterialsBySurface,
+  SURFACE_LABELS,
+} from '../catalog/materials'
 import { getDefaultFurnitureTransform, useDecorStore } from '../store/useDecorStore'
 import type { BuiltInDecorId, CeilingLightStyle, SurfaceId } from '../types/decor'
 import { CloseIcon, EditIcon, TrashIcon, UploadIcon, VrEyeIcon } from './Icons'
@@ -31,6 +40,13 @@ const SURFACE_AREA_ESTIMATES: Record<SurfaceId, { area: string; note: string }> 
   wetFloor: { area: '24.1 ㎡（阳台 10.3 + 厨房 5.6 + 主卫 5.2 + 客卫 3.0）', note: '建议防滑地砖按约 26.0 ㎡ 备料' },
   ceiling: { area: '101.2 ㎡（毛坯净高 2.90 m）', note: '毛坯楼板净高 2.90 m；客餐厅与主卧边吊下挂 14 cm（局部净高 2.76 m），若加地暖找平完工净高约 2.74~2.82 m' },
 }
+
+const CEILING_STYLE_OPTIONS: Array<{ id: CeilingLightStyle; name: string; swatch: string }> = [
+  { id: 'linear-brass', name: '线性黄铜吊灯', swatch: '#c9a25e' },
+  { id: 'ring-halo', name: '悬浮双环主灯', swatch: '#dfd1b0' },
+  { id: 'molecular-globe', name: '中古分子球灯', swatch: '#e8d7b8' },
+  { id: 'track-minimal', name: '极简磁吸无主灯', swatch: '#2e2d2b' },
+]
 
 const CEILING_STYLE_LABELS: Record<CeilingLightStyle, string> = {
   'linear-brass': '线性黄铜吊灯',
@@ -89,17 +105,23 @@ function DecorSwatchRow({
 }
 
 function DecorEditorControls({ decorId }: { decorId: BuiltInDecorId }) {
+  const spec = BUILTIN_DECOR_SPECS[decorId]
   const decorFinish = useDecorStore((s) => s.decorFinish)
+  const decorFinishOverrides = useDecorStore((s) => s.decorFinishOverrides)
+  const customLighting = useDecorStore((s) => s.customLighting)
   const decorUpload = useDecorStore((s) => s.decorUpload)
   const uploads = useDecorStore((s) => s.uploads)
   const setDecorFinish = useDecorStore((s) => s.setDecorFinish)
+  const setDecorElementFinish = useDecorStore((s) => s.setDecorElementFinish)
   const clearDecorUpload = useDecorStore((s) => s.clearDecorUpload)
   const setActiveTab = useDecorStore((s) => s.setActiveTab)
 
   const tvUpload = decorUpload.tvWall ? uploads[decorUpload.tvWall] : undefined
-  const artUpload = decorUpload.artwork ? uploads[decorUpload.artwork] : undefined
+  const artUploadKey = decorId === 'artworkFoyer' ? 'artworkFoyer' : 'artworkLiving'
+  const artUpload = decorUpload[artUploadKey] ? uploads[decorUpload[artUploadKey]!] : undefined
+  const overrideId = decorFinishOverrides[decorId]
 
-  if (decorId === 'tvWall') {
+  if (spec.editorKind === 'tvWall') {
     return (
       <div className="decor-editor">
         {tvUpload && (
@@ -155,71 +177,134 @@ function DecorEditorControls({ decorId }: { decorId: BuiltInDecorId }) {
     )
   }
 
-  if (decorId === 'curtain') {
+  if (spec.editorKind === 'slats') {
     return (
       <div className="decor-editor">
         <DecorSwatchRow
-          label="落地窗帘面料与开合"
+          label={`独立更换「${spec.shortName}」格栅木色`}
+          options={TV_WALL_SLAT_OPTIONS}
+          activeId={overrideId ?? decorFinish.tvWallSlats}
+          onSelect={(id) => setDecorElementFinish(decorId, id)}
+        />
+      </div>
+    )
+  }
+
+  if (spec.editorKind === 'curtain') {
+    return (
+      <div className="decor-editor">
+        <DecorSwatchRow
+          label={`独立编辑「${spec.shortName}」面料`}
           options={CURTAIN_OPTIONS}
-          activeId={decorFinish.curtainStyle}
-          onSelect={(id) => setDecorFinish({ curtainStyle: id })}
+          activeId={overrideId ?? decorFinish.curtainStyle}
+          onSelect={(id) => setDecorElementFinish(decorId, id)}
         />
       </div>
     )
   }
 
-  if (decorId === 'rug') {
+  if (spec.editorKind === 'rug') {
     return (
       <div className="decor-editor">
         <DecorSwatchRow
-          label="客厅 / 主卧地毯花色"
+          label={`独立编辑「${spec.shortName}」花色`}
           options={RUG_OPTIONS}
-          activeId={decorFinish.rugStyle}
-          onSelect={(id) => setDecorFinish({ rugStyle: id })}
+          activeId={overrideId ?? decorFinish.rugStyle}
+          onSelect={(id) => setDecorElementFinish(decorId, id)}
         />
       </div>
     )
   }
 
-  if (decorId === 'wardrobe') {
+  if (spec.editorKind === 'wardrobe') {
     return (
       <div className="decor-editor">
         <DecorSwatchRow
-          label="全屋通顶衣柜与橱柜门板"
+          label={`独立编辑「${spec.shortName}」门板材质`}
           options={WARDROBE_OPTIONS}
-          activeId={decorFinish.wardrobeStyle}
-          onSelect={(id) => setDecorFinish({ wardrobeStyle: id })}
+          activeId={overrideId ?? decorFinish.wardrobeStyle}
+          onSelect={(id) => setDecorElementFinish(decorId, id)}
         />
       </div>
     )
   }
 
-  if (decorId === 'sideboard') {
+  if (spec.editorKind === 'sideboard') {
     return (
       <div className="decor-editor">
         <DecorSwatchRow
-          label="客厅悬浮水吧柜门板"
+          label={`独立编辑「${spec.shortName}」木色饰面`}
           options={SIDEBOARD_OPTIONS}
-          activeId={decorFinish.sideboardStyle}
-          onSelect={(id) => setDecorFinish({ sideboardStyle: id })}
+          activeId={overrideId ?? decorFinish.sideboardStyle}
+          onSelect={(id) => setDecorElementFinish(decorId, id)}
         />
       </div>
     )
   }
 
-  if (decorId === 'artwork') {
+  if (spec.editorKind === 'door') {
+    return (
+      <div className="decor-editor">
+        <DecorSwatchRow
+          label="室内房门与门套饰面"
+          options={DOOR_OPTIONS}
+          activeId={overrideId ?? decorFinish.doorStyle}
+          onSelect={(id) => setDecorElementFinish(decorId, id)}
+        />
+      </div>
+    )
+  }
+
+  if (spec.editorKind === 'chandelier') {
+    const activeStyle =
+      (overrideId as CeilingLightStyle | undefined) ?? customLighting.ceilingStyle
+    return (
+      <div className="decor-editor">
+        <div className="decor-swatch-block">
+          <div className="decor-swatch-block__head">
+            <span>独立切换「{spec.shortName}」造型</span>
+            <span className="decor-swatch-block__val">{CEILING_STYLE_LABELS[activeStyle]}</span>
+          </div>
+          <div className="decor-swatch-grid">
+            {CEILING_STYLE_OPTIONS.map((opt) => {
+              const isSelected = activeStyle === opt.id
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  className={`decor-chip ${isSelected ? 'is-selected' : ''}`}
+                  aria-pressed={isSelected}
+                  onClick={() => setDecorElementFinish(decorId, opt.id)}
+                >
+                  <span
+                    className="decor-chip__dot"
+                    style={{ backgroundColor: opt.swatch }}
+                    aria-hidden="true"
+                  />
+                  <span className="decor-chip__name">{opt.name}</span>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  if (spec.editorKind === 'artwork') {
     const activeArt =
-      ARTWORK_OPTIONS.find((a) => a.id === decorFinish.artworkStyle) ?? ARTWORK_OPTIONS[0]
+      ARTWORK_OPTIONS.find((a) => a.id === (overrideId ?? decorFinish.artworkStyle)) ??
+      ARTWORK_OPTIONS[0]
     return (
       <div className="decor-editor">
         {artUpload && (
           <div className="decor-upload-pill">
             <img src={artUpload.objectUrl} alt={artUpload.name} className="decor-upload-pill__img" />
-            <span className="decor-upload-pill__txt">已自定义装饰挂画：{artUpload.name}</span>
+            <span className="decor-upload-pill__txt">已自定义挂画：{artUpload.name}</span>
             <button
               type="button"
               className="btn btn--subtle"
-              onClick={() => clearDecorUpload('artwork')}
+              onClick={() => clearDecorUpload(artUploadKey)}
             >
               清除
             </button>
@@ -227,7 +312,7 @@ function DecorEditorControls({ decorId }: { decorId: BuiltInDecorId }) {
         )}
         <div className="decor-swatch-block">
           <div className="decor-swatch-block__head">
-            <span>画廊装饰画主题</span>
+            <span>独立更换「{spec.shortName}」主题</span>
             <span className="decor-swatch-block__val">{activeArt.name}</span>
           </div>
           <div className="decor-swatch-grid">
@@ -241,8 +326,8 @@ function DecorEditorControls({ decorId }: { decorId: BuiltInDecorId }) {
                   aria-pressed={isSelected}
                   title={art.subtitle}
                   onClick={() => {
-                    if (artUpload) clearDecorUpload('artwork')
-                    setDecorFinish({ artworkStyle: art.id })
+                    if (artUpload) clearDecorUpload(artUploadKey)
+                    setDecorElementFinish(decorId, art.id)
                   }}
                 >
                   <span
@@ -262,7 +347,7 @@ function DecorEditorControls({ decorId }: { decorId: BuiltInDecorId }) {
           onClick={() => setActiveTab('upload')}
         >
           <UploadIcon />
-          <span>上传自定义照片作为装饰画</span>
+          <span>上传自定义照片作为此幅挂画</span>
         </button>
       </div>
     )
@@ -273,16 +358,18 @@ function DecorEditorControls({ decorId }: { decorId: BuiltInDecorId }) {
 
 /**
  * 实时建筑与软装参数卡片：
- * 无论点击哪个房间、墙地顶、家具、盆栽、电视墙、窗帘、地毯、衣柜、边柜、挂画还是顶灯，
- * 立即展示精准实体尺寸、面积损耗/实时坐标参数，并可就地编辑材质与状态。
+ * 全屋 10 间单间地面、21 组独立软硬装、11 件独立家具/盆栽皆可单独点击查看实测尺寸、独立换材/调尺寸与删除恢复。
  */
 export function SpecCard() {
   const selected = useDecorStore((s) => s.selected)
   const surfaceMaterial = useDecorStore((s) => s.surfaceMaterial)
   const surfaceUpload = useDecorStore((s) => s.surfaceUpload)
+  const roomFloorOverrides = useDecorStore((s) => s.roomFloorOverrides)
   const furnitureChoice = useDecorStore((s) => s.furnitureChoice)
   const furnitureTransforms = useDecorStore((s) => s.furnitureTransforms)
+  const furnitureFinishOverrides = useDecorStore((s) => s.furnitureFinishOverrides)
   const customLighting = useDecorStore((s) => s.customLighting)
+  const decorFinishOverrides = useDecorStore((s) => s.decorFinishOverrides)
   const hiddenDecor = useDecorStore((s) => s.hiddenDecor)
   const roomOverrides = useDecorStore((s) => s.roomOverrides)
   const setSelected = useDecorStore((s) => s.setSelected)
@@ -292,6 +379,10 @@ export function SpecCard() {
   const restoreDecor = useDecorStore((s) => s.restoreDecor)
   const updateRoomOverride = useDecorStore((s) => s.updateRoomOverride)
   const resetRoomOverride = useDecorStore((s) => s.resetRoomOverride)
+  const setRoomFloorMaterial = useDecorStore((s) => s.setRoomFloorMaterial)
+  const clearRoomFloorMaterial = useDecorStore((s) => s.clearRoomFloorMaterial)
+  const setFurnitureFinish = useDecorStore((s) => s.setFurnitureFinish)
+  const setFurnitureTransform = useDecorStore((s) => s.setFurnitureTransform)
 
   const [editingRoom, setEditingRoom] = useState(false)
   const [draftRoomName, setDraftRoomName] = useState('')
@@ -334,19 +425,23 @@ export function SpecCard() {
           </div>
         </div>
         <p className="spec-card__note">
-          按毛坯净高 2.90m 1:1 建模（含边吊局部 2.76m）。点击 3D 画面中任意房间地板、墙面、电视墙、盆栽、家具、窗帘、地毯或挂画，均可查看具体参数并实时编辑。
+          全屋 10 间单间地板、21 组独立软硬装（各卧室衣柜、窗帘、地毯、挂画、吊灯、阳台桌椅等）及 11 件家具均可点击单独编辑材质、比例或删除。
         </p>
       </section>
     )
   }
 
-  // 1. 房间 / 墙地顶表面参数卡
+  // 1. 房间 / 墙地顶表面参数卡（支持单间独立地板换材）
   if (selected.kind === 'surface' || selected.kind === 'room') {
     const room = selected.roomId ? getRoomById(selected.roomId) : undefined
     const surfaceId: SurfaceId =
       selected.kind === 'surface' ? selected.id : room?.surface ?? 'floor'
-    const activeMat = getMaterialOrFallback(surfaceMaterial[surfaceId], surfaceId)
-    const hasUpload = Boolean(surfaceUpload[surfaceId])
+    const roomFloorMatId = room ? roomFloorOverrides[room.id] : undefined
+    const activeMat = getMaterialOrFallback(
+      roomFloorMatId ?? surfaceMaterial[surfaceId],
+      surfaceId
+    )
+    const hasUpload = Boolean(surfaceUpload[surfaceId]) && !roomFloorMatId
     const surfaceEstimate = SURFACE_AREA_ESTIMATES[surfaceId]
 
     if (room) {
@@ -354,6 +449,7 @@ export function SpecCard() {
       const override = roomOverrides[room.id]
       const displayName = override?.customName || room.name
       const displayNote = override?.note || room.highlights
+      const floorOptions = getMaterialsBySurface('floor')
 
       const startEditRoom = () => {
         setDraftRoomName(override?.customName ?? room.name)
@@ -375,7 +471,7 @@ export function SpecCard() {
           <div className="spec-card__head">
             <div>
               <div className="spec-card__eyebrow">
-                房间参数 · {SURFACE_LABELS[surfaceId]}
+                独立房间 · {SURFACE_LABELS[surfaceId]}
               </div>
               <h2 className="spec-card__title">{displayName}</h2>
             </div>
@@ -483,6 +579,47 @@ export function SpecCard() {
             </div>
           </div>
 
+          <div className="decor-editor">
+            <div className="decor-swatch-block">
+              <div className="decor-swatch-block__head">
+                <span>独立更换「{displayName}」地板</span>
+                {roomFloorMatId ? (
+                  <button
+                    type="button"
+                    className="decor-reset-link"
+                    onClick={() => clearRoomFloorMaterial(room.id)}
+                  >
+                    恢复跟随大区
+                  </button>
+                ) : (
+                  <span className="decor-swatch-block__val">{activeMat.name}</span>
+                )}
+              </div>
+              <div className="decor-swatch-grid">
+                {floorOptions.map((m) => {
+                  const isSel = activeMat.id === m.id && Boolean(roomFloorMatId)
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      className={`decor-chip ${isSel ? 'is-selected' : ''}`}
+                      aria-pressed={isSel}
+                      title={m.subtitle}
+                      onClick={() => setRoomFloorMaterial(room.id, m.id)}
+                    >
+                      <span
+                        className="decor-chip__dot"
+                        style={{ backgroundColor: m.color }}
+                        aria-hidden="true"
+                      />
+                      <span className="decor-chip__name">{m.name}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          </div>
+
           <div className="spec-meta-list">
             <div className="spec-meta-row">
               <span>朝向格局</span>
@@ -490,7 +627,11 @@ export function SpecCard() {
             </div>
             <div className="spec-meta-row">
               <span>当前表面材质</span>
-              <span>{hasUpload ? '自定义上传贴图' : activeMat.name}</span>
+              <span>
+                {hasUpload
+                  ? '自定义上传贴图'
+                  : `${activeMat.name}${roomFloorMatId ? '（本房独立）' : ''}`}
+              </span>
             </div>
           </div>
           <p className="spec-card__note">{displayNote}</p>
@@ -538,12 +679,13 @@ export function SpecCard() {
     )
   }
 
-  // 2. 家具与盆栽绿植实时参数卡
+  // 2. 家具与盆栽绿植实时参数卡（新增独立配色换材 + 实时精准尺寸缩放）
   if (selected.kind === 'furniture') {
     const anchor = getAnchorById(selected.anchorId)
     if (!anchor) return null
     const asset = getFurnitureOrFallback(anchor.id, furnitureChoice[anchor.id])
     const transform = furnitureTransforms[anchor.id] ?? getDefaultFurnitureTransform(anchor.id)
+    const activeFinishId = furnitureFinishOverrides[anchor.id] ?? 'default'
     const bpX = transform.x + APARTMENT_DIMENSIONS.width / 2
     const bpZ = transform.z + APARTMENT_DIMENSIONS.depth / 2
     const deg = normalizeDegrees(transform.rotationY)
@@ -554,6 +696,9 @@ export function SpecCard() {
           asset.baseDimensionsCm[1] * transform.scale
         )} × ${Math.round(asset.baseDimensionsCm[2] * transform.scale)} cm`
       : asset.dimensions
+
+    const activeFinish =
+      FURNITURE_FINISH_OPTIONS.find((f) => f.id === activeFinishId) ?? FURNITURE_FINISH_OPTIONS[0]
 
     return (
       <section className="spec-card" aria-label={`${anchor.label}具体参数`}>
@@ -603,20 +748,72 @@ export function SpecCard() {
             </span>
           </div>
         </div>
+
+        <div className="decor-editor">
+          <div className="decor-swatch-block">
+            <div className="decor-swatch-block__head">
+              <span>独立换色 / 材质质感</span>
+              <span className="decor-swatch-block__val">{activeFinish.name}</span>
+            </div>
+            <div className="decor-swatch-grid">
+              {FURNITURE_FINISH_OPTIONS.map((opt) => {
+                const isSelected = activeFinish.id === opt.id
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    className={`decor-chip ${isSelected ? 'is-selected' : ''}`}
+                    aria-pressed={isSelected}
+                    onClick={() => setFurnitureFinish(anchor.id, opt.id)}
+                  >
+                    <span
+                      className="decor-chip__dot"
+                      style={{ backgroundColor: opt.swatch }}
+                      aria-hidden="true"
+                    />
+                    <span className="decor-chip__name">{opt.name}</span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          <label className="slider-row">
+            <div className="slider-row__head">
+              <span>精准尺寸比例微调</span>
+              <span className="slider-row__val">{Math.round(transform.scale * 100)}%</span>
+            </div>
+            <input
+              type="range"
+              min={0.65}
+              max={1.35}
+              step={0.02}
+              value={transform.scale}
+              onChange={(e) =>
+                setFurnitureTransform(anchor.id, { scale: Number(e.target.value) })
+              }
+            />
+          </label>
+        </div>
+
         <p className="spec-card__note">{asset.subtitle}</p>
       </section>
     )
   }
 
-  // 3. 电视墙 / 窗帘 / 地毯 / 衣柜 / 边柜 / 挂画 / 顶灯参数与实时编辑卡
+  // 3. 21 组独立软硬装与顶灯参数与编辑卡
   if (selected.kind === 'decor') {
     const spec = BUILTIN_DECOR_SPECS[selected.id]
     const isDeleted = Boolean(hiddenDecor[selected.id])
+    const activeChandelierStyle =
+      (decorFinishOverrides[selected.id] as CeilingLightStyle | undefined) ??
+      customLighting.ceilingStyle
+
     return (
       <section className="spec-card spec-card--decor" aria-label={`${spec.name}参数与编辑`}>
         <div className="spec-card__head">
           <div>
-            <div className="spec-card__eyebrow">可编辑软硬装 · {spec.roomName}</div>
+            <div className="spec-card__eyebrow">独立可编辑元素 · {spec.roomName}</div>
             <h2 className="spec-card__title">{spec.name}</h2>
           </div>
           <div className="spec-card__actions">
@@ -659,12 +856,12 @@ export function SpecCard() {
             <span className="spec-cell__label">工程面积 / 用量</span>
             <span className="spec-cell__val">{spec.areaText}</span>
           </div>
-          {selected.id === 'chandelier' ? (
+          {spec.editorKind === 'chandelier' ? (
             <>
               <div className="spec-cell">
                 <span className="spec-cell__label">当前灯具款式</span>
                 <span className="spec-cell__val">
-                  {CEILING_STYLE_LABELS[customLighting.ceilingStyle]}
+                  {CEILING_STYLE_LABELS[activeChandelierStyle]}
                 </span>
               </div>
               <div className="spec-cell">
@@ -693,7 +890,7 @@ export function SpecCard() {
 }
 
 /**
- * 面板收起时的轻量左下角参数条：即使全屏漫游或收起侧栏，点击房间/电视墙/软装也即时呈现具体参数
+ * 面板收起时的轻量左下角参数条
  */
 export function FloatingSpecPill({
   dockOpen,

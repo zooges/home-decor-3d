@@ -24,15 +24,20 @@ function loadTiledTex(relPath: string, repeat: [number, number], isColor: boolea
   return tex
 }
 
-function getRealPbrPack(folder: string, repeat: [number, number]): RealPbrPack {
-  const key = `${folder}:${repeat[0]}x${repeat[1]}`
+function getRealPbrPack(
+  folder: string,
+  repeat: [number, number],
+  diffFile = 'diff.jpg',
+  roughFile = 'rough.jpg'
+): RealPbrPack {
+  const key = `${folder}:${diffFile}:${roughFile}:${repeat[0]}x${repeat[1]}`
   const existing = pbrPackCache.get(key)
   if (existing) return existing
 
   const pack: RealPbrPack = {
-    map: loadTiledTex(`/textures/pbr/${folder}/diff.jpg`, repeat, true),
+    map: loadTiledTex(`/textures/pbr/${folder}/${diffFile}`, repeat, true),
     normalMap: loadTiledTex(`/textures/pbr/${folder}/nor.jpg`, repeat, false),
-    roughnessMap: loadTiledTex(`/textures/pbr/${folder}/rough.jpg`, repeat, false),
+    roughnessMap: loadTiledTex(`/textures/pbr/${folder}/${roughFile}`, repeat, false),
   }
   pbrPackCache.set(key, pack)
   return pack
@@ -181,23 +186,69 @@ export function getTvArtworkTexture(): THREE.CanvasTexture {
 }
 
 /**
- * 为尚未自带贴图的 Blender 模型材质绑定 Poly Haven CC0 实拍 PBR 法线、粗糙度与纹理
- * （已自带实拍扫描贴图的 Poly Haven 高模原样保留其原始 1K/2K 艺术贴图）
+ * 将普通布艺/羊毛材质升级为具备真实织物微绒面（sheen）与极低镜面反光的 MeshPhysicalMaterial，彻底消除塑料感
+ */
+export function upgradeToPhysicalFabricMaterial(
+  src: THREE.MeshStandardMaterial,
+  sheenStrength = 0.72
+): THREE.MeshPhysicalMaterial {
+  if (src instanceof THREE.MeshPhysicalMaterial) {
+    src.sheen = sheenStrength
+    src.sheenRoughness = 0.88
+    src.sheenColor.copy(src.color).lerp(new THREE.Color('#fffaf2'), 0.45)
+    src.specularIntensity = 0.14
+    src.envMapIntensity = 0.34
+    return src
+  }
+  const phys = new THREE.MeshPhysicalMaterial({
+    name: src.name,
+    color: src.color.clone(),
+    map: src.map,
+    normalMap: src.normalMap,
+    normalScale: src.normalScale.clone(),
+    roughnessMap: src.roughnessMap,
+    roughness: Math.max(0.9, src.roughness),
+    metalness: 0,
+    vertexColors: src.vertexColors,
+    side: src.side,
+    transparent: src.transparent,
+    opacity: src.opacity,
+    emissive: src.emissive.clone(),
+    emissiveIntensity: src.emissiveIntensity,
+    emissiveMap: src.emissiveMap,
+    sheen: sheenStrength,
+    sheenRoughness: 0.88,
+    sheenColor: src.color.clone().lerp(new THREE.Color('#fffaf2'), 0.45),
+    specularIntensity: 0.14,
+    envMapIntensity: 0.34,
+  })
+  phys.userData = { ...src.userData }
+  return phys
+}
+
+/**
+ * 为尚未自带贴图的 Blender 模型材质绑定校准后的 Poly Haven CC0 实拍 PBR 法线、粗糙度与织物绒面，
+ * 并柔化实扫真皮/柜体的高光反射，彻底消除 WebGL 塑料感
  */
 export function enhanceModelMaterialsWithMicroPbr(root: THREE.Object3D): void {
-  const linenPack = getRealPbrPack('rough_linen', [4.2, 4.2])
-  const rugPack = getRealPbrPack('poly_wool_herringbone', [4.5, 4.5])
+  const linenPack = getRealPbrPack('rough_linen', [4.6, 4.6], 'diff_light.jpg', 'rough_matte.jpg')
+  const rugPack = getRealPbrPack('poly_wool_herringbone', [4.8, 4.8], 'diff_light.jpg', 'rough_matte.jpg')
   const oakPack = getRealPbrPack('laminate_floor_03', [1.6, 1.6])
   const walnutPack = getRealPbrPack('mocha_oak_veneer', [1.8, 1.8])
-  const leatherPack = getRealPbrPack('brown_leather', [2.8, 2.8])
+  const leatherPack = getRealPbrPack('brown_leather', [2.8, 2.8], 'diff.jpg', 'rough_satin.jpg')
+  const mattePlasterPack = getRealPbrPack('white_plaster_02', [2.4, 2.4], 'diff_bright.jpg', 'rough.jpg')
   const artTex = getGalleryArtworkTexture()
   const tvTex = getTvArtworkTexture()
 
   root.traverse((node) => {
     if (!(node instanceof THREE.Mesh)) return
     const hasVertexColor = Boolean(node.geometry?.getAttribute('color'))
-    const mats = Array.isArray(node.material) ? node.material : [node.material]
-    for (const mat of mats) {
+    const isArray = Array.isArray(node.material)
+    const mats = isArray ? [...node.material] : [node.material]
+    let replaced = false
+
+    for (let i = 0; i < mats.length; i++) {
+      const mat = mats[i]
       if (!(mat instanceof THREE.MeshStandardMaterial)) continue
       const name = (mat.name || '').toLowerCase()
 
@@ -213,9 +264,20 @@ export function enhanceModelMaterialsWithMicroPbr(root: THREE.Object3D): void {
         mat.vertexColors = true
       }
 
-      // Poly Haven 导入的高模已自带完整实拍扫描 PBR 贴图，直接保留原貌！
+      // Poly Haven 导入的高模保留原生实拍贴图，但校准环境反射强度与真皮柔光感，避免刺眼塑料高光
       if (mat.map) {
-        mat.envMapIntensity = 1.0
+        const isLeatherOrChair = /leather|chair|diningchair|armchair/i.test(name)
+        const isPlant = /plant|leaf|leaves|pot|dirt|ground/i.test(name)
+        if (isLeatherOrChair) {
+          mat.roughness = Math.max(mat.roughness, 0.92)
+          mat.envMapIntensity = 0.52
+        } else if (isPlant) {
+          mat.roughness = Math.max(mat.roughness, 0.78)
+          mat.envMapIntensity = 0.45
+        } else {
+          mat.envMapIntensity = 0.68
+        }
+        mat.needsUpdate = true
         continue
       }
 
@@ -223,68 +285,102 @@ export function enhanceModelMaterialsWithMicroPbr(root: THREE.Object3D): void {
         mat.map = tvTex
         mat.emissiveMap = tvTex
         mat.emissive.set('#fff5e6')
-        mat.emissiveIntensity = 0.22
+        mat.emissiveIntensity = 0.24
         mat.color.set('#ffffff')
-        mat.roughness = 0.16
-        mat.metalness = 0.08
+        mat.roughness = 0.22
+        mat.metalness = 0.04
+        mat.envMapIntensity = 0.65
         mat.needsUpdate = true
       } else if (name.includes('art_canvas')) {
         mat.map = artTex
         mat.color.set('#ffffff')
-        mat.roughness = 0.86
+        mat.roughness = 0.92
+        mat.envMapIntensity = 0.35
         mat.needsUpdate = true
       } else if (name.includes('rug')) {
         mat.map = rugPack.map
         mat.normalMap = rugPack.normalMap
-        mat.normalScale.set(0.85, 0.85)
+        mat.normalScale.set(0.95, 0.95)
         mat.roughnessMap = rugPack.roughnessMap
-        mat.color.set('#f0ebe2')
-        mat.roughness = 0.96
-        mat.needsUpdate = true
+        mat.color.set('#ebe4d8')
+        mat.roughness = 0.98
+        mats[i] = upgradeToPhysicalFabricMaterial(mat, 0.85)
+        replaced = true
       } else if (name.includes('leather')) {
         mat.normalMap = leatherPack.normalMap
-        mat.normalScale.set(0.65, 0.65)
+        mat.normalScale.set(0.6, 0.6)
         mat.roughnessMap = leatherPack.roughnessMap
-        mat.roughness = 0.72
+        mat.roughness = 0.94
+        mat.envMapIntensity = 0.52
         mat.needsUpdate = true
       } else if (name.includes('curtain')) {
+        mat.map = linenPack.map
         mat.normalMap = linenPack.normalMap
         mat.normalScale.set(0.55, 0.55)
         mat.roughnessMap = linenPack.roughnessMap
-        mat.roughness = 0.95
-        mat.needsUpdate = true
+        mat.roughness = 0.96
+        mats[i] = upgradeToPhysicalFabricMaterial(mat, 0.72)
+        replaced = true
       } else if (name.includes('fabric')) {
-        // 保留设计师米白/赤陶/雾绿色彩，同时注入实拍亚麻织物三维法线与粗糙度细节
+        // 织物沙发/床品/抱枕升级为带真实微绒 sheen 与提亮亚麻纤维纹理的物理材质，彻底根除塑料高光
+        mat.map = linenPack.map
         mat.normalMap = linenPack.normalMap
-        mat.normalScale.set(0.72, 0.72)
+        mat.normalScale.set(0.75, 0.75)
         mat.roughnessMap = linenPack.roughnessMap
-        mat.roughness = 0.94
-        mat.needsUpdate = true
+        mat.roughness = 0.96
+        mats[i] = upgradeToPhysicalFabricMaterial(mat, 0.72)
+        replaced = true
       } else if (name.includes('walnut') || name.includes('entry_door')) {
         mat.map = walnutPack.map
         mat.normalMap = walnutPack.normalMap
         mat.normalScale.set(0.5, 0.5)
         mat.roughnessMap = walnutPack.roughnessMap
-        mat.color.set('#d8c4b0')
-        mat.roughness = 0.86
+        mat.color.set('#d4bea8')
+        mat.roughness = 0.88
+        mat.envMapIntensity = 0.58
         mat.needsUpdate = true
-      } else if (name.includes('door_leaf')) {
-        // 极简高定免漆哑光暖沙色室内房门（细腻木纹法线，拒绝发红偏色）
+      } else if (name.includes('door_leaf') || name.includes('door_frame')) {
         mat.normalMap = oakPack.normalMap
         mat.normalScale.set(0.22, 0.22)
         mat.roughnessMap = oakPack.roughnessMap
-        mat.color.set('#e5ddd1')
-        mat.roughness = 0.62
+        mat.color.set('#e3dad0')
+        mat.roughness = 0.76
+        mat.envMapIntensity = 0.44
+        mat.needsUpdate = true
+      } else if (
+        name.includes('wardrobe') ||
+        name.includes('cabinet') ||
+        name.includes('baseboard')
+      ) {
+        // 高定肤感哑光烤漆柜体与踢脚线：微细哑光肌理，拒绝发亮白塑料盒感
+        mat.normalMap = mattePlasterPack.normalMap
+        mat.normalScale.set(0.07, 0.07)
+        mat.roughness = 0.74
+        mat.metalness = 0.01
+        mat.envMapIntensity = 0.42
         mat.needsUpdate = true
       } else if (name.includes('wood') || name.includes('oak') || name.includes('slat')) {
         mat.map = oakPack.map
         mat.normalMap = oakPack.normalMap
-        mat.normalScale.set(0.42, 0.42)
+        mat.normalScale.set(0.46, 0.46)
         mat.roughnessMap = oakPack.roughnessMap
-        mat.color.set('#f5eadc')
-        mat.roughness = 0.78
+        mat.color.set('#f1e4d3')
+        mat.roughness = 0.88
+        mat.envMapIntensity = 0.55
+        mat.needsUpdate = true
+      } else if (name.includes('metal') || name.includes('brass') || name.includes('bronze')) {
+        mat.roughness = Math.max(mat.roughness, 0.28)
+        mat.envMapIntensity = 0.85
+        mat.needsUpdate = true
+      } else if (name.includes('dark') || name.includes('body')) {
+        mat.roughness = Math.max(mat.roughness, 0.58)
+        mat.envMapIntensity = 0.48
         mat.needsUpdate = true
       }
+    }
+
+    if (replaced) {
+      node.material = isArray ? mats : mats[0]
     }
   })
 }

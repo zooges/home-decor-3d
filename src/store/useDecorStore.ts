@@ -15,6 +15,7 @@ import {
 import { BUILTIN_SCHEMES } from '../catalog/presets'
 import type {
   BuiltInDecorId,
+  CameraLensId,
   CameraPresetId,
   CeilingLightStyle,
   CustomGlbAsset,
@@ -118,12 +119,15 @@ export function clampVrWorldPos(worldX: number, worldZ: number): [number, number
 interface PersistedSlice {
   surfaceMaterial: Record<SurfaceId, string>
   surfaceRepeat: Record<SurfaceId, [number, number]>
+  roomFloorOverrides: Record<string, string>
   furnitureChoice: Record<string, string>
   furnitureTransforms: Record<string, FurnitureTransform>
+  furnitureFinishOverrides: Record<string, string>
   wallMode: WallDisplayMode
   lightingPreset: LightingPresetId
   customLighting: CustomLightingState
   decorFinish: DecorFinishState
+  decorFinishOverrides: Partial<Record<BuiltInDecorId, string>>
   hiddenDecor: Partial<Record<BuiltInDecorId, boolean>>
   roomOverrides: Record<string, RoomOverride>
   savedSchemes: SavedScheme[]
@@ -149,13 +153,14 @@ interface DecorStoreState extends PersistedSlice {
   surfaceUpload: Record<SurfaceId, string | null>
   surfaceUploadRepeat: Record<SurfaceId, [number, number]>
   previousSurfaceMaterial: Partial<Record<SurfaceId, string>>
-  decorUpload: Record<'tvWall' | 'artwork', string | null>
+  decorUpload: Record<'tvWall' | 'artworkLiving' | 'artworkFoyer', string | null>
   furnitureUpload: Record<string, string | null>
   furnitureTextureReport: Record<string, FurnitureTextureReport | null>
   uploads: Record<string, UploadedImage>
   uploadOrder: string[]
   cameraPreset: CameraPresetId
   cameraTrigger: number
+  cameraLens: CameraLensId
   showRoomLabels: boolean
   renderQuality: 'high' | 'fast'
   transformMode: TransformGizmoMode
@@ -174,6 +179,12 @@ interface DecorStoreState extends PersistedSlice {
   selectDecor: (id: BuiltInDecorId, roomId?: string) => void
   selectRoom: (roomId: string) => void
   setDecorFinish: (partial: Partial<DecorFinishState>) => void
+  setDecorElementFinish: (decorId: BuiltInDecorId, optionId: string) => void
+  clearDecorElementFinish: (decorId: BuiltInDecorId) => void
+  setFurnitureFinish: (anchorId: string, finishId: string) => void
+  setRoomFloorMaterial: (roomId: string, materialId: string) => void
+  clearRoomFloorMaterial: (roomId: string) => void
+  setCameraLens: (lens: CameraLensId) => void
   deleteFurniture: (anchorId: string) => void
   restoreFurniture: (anchorId: string) => void
   deleteDecor: (decorId: BuiltInDecorId) => void
@@ -187,8 +198,8 @@ interface DecorStoreState extends PersistedSlice {
   renameSavedScheme: (schemeId: string, name: string) => void
   deleteSavedScheme: (schemeId: string) => void
   cycleScheme: (direction: 1 | -1) => void
-  applyUploadToDecor: (target: 'tvWall' | 'artwork', uploadId: string) => void
-  clearDecorUpload: (target: 'tvWall' | 'artwork') => void
+  applyUploadToDecor: (target: 'tvWall' | 'artworkLiving' | 'artworkFoyer', uploadId: string) => void
+  clearDecorUpload: (target: 'tvWall' | 'artworkLiving' | 'artworkFoyer') => void
   setActiveTab: (tab: DockTab) => void
   setViewMode: (mode: ViewMode) => void
   enterVrAt: (bpX: number, bpZ: number, yaw?: number) => void
@@ -353,7 +364,33 @@ function sanitizeDecorFinish(raw: Partial<DecorFinishState> | undefined): DecorF
   if (typeof raw.wardrobeStyle === 'string' && raw.wardrobeStyle) base.wardrobeStyle = raw.wardrobeStyle
   if (typeof raw.sideboardStyle === 'string' && raw.sideboardStyle) base.sideboardStyle = raw.sideboardStyle
   if (typeof raw.artworkStyle === 'string' && raw.artworkStyle) base.artworkStyle = raw.artworkStyle
+  if (typeof raw.doorStyle === 'string' && raw.doorStyle) base.doorStyle = raw.doorStyle
   return base
+}
+
+function sanitizeDecorFinishOverrides(
+  raw: Partial<Record<BuiltInDecorId, string>> | undefined
+): Partial<Record<BuiltInDecorId, string>> {
+  const out: Partial<Record<BuiltInDecorId, string>> = {}
+  if (!raw || typeof raw !== 'object') return out
+  for (const id of BUILTIN_DECOR_IDS) {
+    const val = raw[id]
+    if (typeof val === 'string' && val.trim()) {
+      out[id] = val.trim()
+    }
+  }
+  return out
+}
+
+function sanitizeStringRecord(raw: Record<string, string> | undefined): Record<string, string> {
+  const out: Record<string, string> = {}
+  if (!raw || typeof raw !== 'object') return out
+  for (const [k, v] of Object.entries(raw)) {
+    if (typeof v === 'string' && v.trim()) {
+      out[k] = v.trim()
+    }
+  }
+  return out
 }
 
 function sanitizeHiddenDecor(
@@ -448,12 +485,15 @@ function sanitizeSnapshot(raw: Partial<SchemeSnapshot> | undefined): SchemeSnaps
   return {
     surfaceMaterial,
     surfaceRepeat,
+    roomFloorOverrides: sanitizeStringRecord(raw?.roomFloorOverrides),
     furnitureChoice,
     furnitureTransforms,
+    furnitureFinishOverrides: sanitizeStringRecord(raw?.furnitureFinishOverrides),
     wallMode,
     lightingPreset,
     customLighting: sanitizeCustomLighting(raw?.customLighting),
     decorFinish: sanitizeDecorFinish(raw?.decorFinish),
+    decorFinishOverrides: sanitizeDecorFinishOverrides(raw?.decorFinishOverrides),
     hiddenDecor: sanitizeHiddenDecor(raw?.hiddenDecor),
     roomOverrides: sanitizeRoomOverrides(raw?.roomOverrides),
   }
@@ -496,12 +536,15 @@ function schemeToPersistedPatch(scheme: ShareableScheme): Partial<PersistedSlice
   return {
     surfaceMaterial: scheme.sm as Record<SurfaceId, string> | undefined,
     surfaceRepeat: scheme.sr as Record<SurfaceId, [number, number]> | undefined,
+    roomFloorOverrides: scheme.rf,
     furnitureChoice: scheme.fc,
     furnitureTransforms: scheme.ft,
+    furnitureFinishOverrides: scheme.ff,
     wallMode: scheme.wm,
     lightingPreset: scheme.lp,
     customLighting: scheme.cl ? sanitizeCustomLighting(scheme.cl) : undefined,
     decorFinish: scheme.df ? sanitizeDecorFinish(scheme.df) : undefined,
+    decorFinishOverrides: scheme.do,
     hiddenDecor: scheme.hd,
     roomOverrides: scheme.ro,
     activeSchemeId: null,
@@ -526,12 +569,15 @@ function extractCurrentSnapshot(s: DecorStoreState): SchemeSnapshot {
       wetFloor: [...s.surfaceRepeat.wetFloor],
       ceiling: [...s.surfaceRepeat.ceiling],
     },
+    roomFloorOverrides: { ...s.roomFloorOverrides },
     furnitureChoice: { ...s.furnitureChoice },
     furnitureTransforms,
+    furnitureFinishOverrides: { ...s.furnitureFinishOverrides },
     wallMode: s.wallMode,
     lightingPreset: s.lightingPreset,
     customLighting: { ...s.customLighting },
     decorFinish: { ...s.decorFinish },
+    decorFinishOverrides: { ...s.decorFinishOverrides },
     hiddenDecor: { ...s.hiddenDecor },
     roomOverrides,
   }
@@ -554,23 +600,27 @@ export const useDecorStore = create<DecorStoreState>()(
 
       surfaceMaterial: createInitialSurfaceMaterials(),
       surfaceRepeat: createInitialSurfaceRepeats(),
+      roomFloorOverrides: {},
       surfaceUpload: createInitialSurfaceUploads(),
       surfaceUploadRepeat: createInitialUploadRepeats(),
       previousSurfaceMaterial: {},
       decorFinish: { ...DEFAULT_DECOR_FINISH },
+      decorFinishOverrides: {},
       hiddenDecor: {},
       roomOverrides: {},
       savedSchemes: [],
       activeSchemeId: BUILTIN_SCHEMES[0].id,
-      decorUpload: { tvWall: null, artwork: null },
+      decorUpload: { tvWall: null, artworkLiving: null, artworkFoyer: null },
       furnitureChoice: createInitialFurnitureChoices(),
       furnitureTransforms: {},
+      furnitureFinishOverrides: {},
       furnitureUpload: createInitialAnchorNullMap<string>(),
       furnitureTextureReport: createInitialAnchorNullMap<FurnitureTextureReport>(),
       uploads: {},
       uploadOrder: [],
       cameraPreset: 'living',
       cameraTrigger: 0,
+      cameraLens: 'wide',
       wallMode: 'full',
       lightingPreset: 'daylight',
       customLighting: { ...DEFAULT_CUSTOM_LIGHTING },
@@ -601,7 +651,7 @@ export const useDecorStore = create<DecorStoreState>()(
               : selection?.kind === 'furniture'
                 ? 'furniture'
                 : selection?.kind === 'decor'
-                  ? selection.id === 'chandelier'
+                  ? selection.id.startsWith('chandelier')
                     ? 'lighting'
                     : 'materials'
                   : state.activeTab,
@@ -629,7 +679,7 @@ export const useDecorStore = create<DecorStoreState>()(
       selectDecor: (id, roomId) =>
         set({
           selected: { kind: 'decor', id, roomId },
-          activeTab: id === 'chandelier' ? 'lighting' : 'materials',
+          activeTab: id.startsWith('chandelier') ? 'lighting' : 'materials',
           transformMode: 'off',
           gizmoDragging: false,
           draggingFurnitureId: null,
@@ -655,6 +705,49 @@ export const useDecorStore = create<DecorStoreState>()(
             ...partial,
           }),
         })),
+
+      setDecorElementFinish: (decorId, optionId) =>
+        set((state) => ({
+          decorFinishOverrides: {
+            ...state.decorFinishOverrides,
+            [decorId]: optionId,
+          },
+        })),
+
+      clearDecorElementFinish: (decorId) =>
+        set((state) => {
+          const next = { ...state.decorFinishOverrides }
+          delete next[decorId]
+          return { decorFinishOverrides: next }
+        }),
+
+      setFurnitureFinish: (anchorId, finishId) =>
+        set((state) => {
+          const next = { ...state.furnitureFinishOverrides }
+          if (!finishId || finishId === 'default') {
+            delete next[anchorId]
+          } else {
+            next[anchorId] = finishId
+          }
+          return { furnitureFinishOverrides: next }
+        }),
+
+      setRoomFloorMaterial: (roomId, materialId) =>
+        set((state) => ({
+          roomFloorOverrides: {
+            ...state.roomFloorOverrides,
+            [roomId]: materialId,
+          },
+        })),
+
+      clearRoomFloorMaterial: (roomId) =>
+        set((state) => {
+          const next = { ...state.roomFloorOverrides }
+          delete next[roomId]
+          return { roomFloorOverrides: next }
+        }),
+
+      setCameraLens: (lens) => set({ cameraLens: lens }),
 
       deleteFurniture: (anchorId) => {
         const anchor = getAnchorById(anchorId)
@@ -792,7 +885,7 @@ export const useDecorStore = create<DecorStoreState>()(
           ...snap,
           activeSchemeId: target.id,
           surfaceUpload: createInitialSurfaceUploads(),
-          decorUpload: { tvWall: null, artwork: null },
+          decorUpload: { tvWall: null, artworkLiving: null, artworkFoyer: null },
           furnitureUpload: createInitialAnchorNullMap<string>(),
           furnitureTextureReport: createInitialAnchorNullMap<FurnitureTextureReport>(),
           selected: null,
@@ -1299,17 +1392,21 @@ export const useDecorStore = create<DecorStoreState>()(
         if (s.decorFinish.wardrobeStyle !== defDf.wardrobeStyle) df.wardrobeStyle = s.decorFinish.wardrobeStyle
         if (s.decorFinish.sideboardStyle !== defDf.sideboardStyle) df.sideboardStyle = s.decorFinish.sideboardStyle
         if (s.decorFinish.artworkStyle !== defDf.artworkStyle) df.artworkStyle = s.decorFinish.artworkStyle
+        if (s.decorFinish.doorStyle !== defDf.doorStyle) df.doorStyle = s.decorFinish.doorStyle
 
         const scheme: ShareableScheme = {
           v: 2,
           ...(Object.keys(sm).length > 0 ? { sm } : {}),
           ...(Object.keys(sr).length > 0 ? { sr } : {}),
+          ...(Object.keys(s.roomFloorOverrides).length > 0 ? { rf: s.roomFloorOverrides } : {}),
           ...(Object.keys(fc).length > 0 ? { fc } : {}),
           ...(Object.keys(s.furnitureTransforms).length > 0 ? { ft: s.furnitureTransforms } : {}),
+          ...(Object.keys(s.furnitureFinishOverrides).length > 0 ? { ff: s.furnitureFinishOverrides } : {}),
           ...(s.wallMode !== 'full' ? { wm: s.wallMode } : {}),
           ...(s.lightingPreset !== 'daylight' ? { lp: s.lightingPreset } : {}),
           ...(Object.keys(cl).length > 0 ? { cl } : {}),
           ...(Object.keys(df).length > 0 ? { df } : {}),
+          ...(Object.keys(s.decorFinishOverrides).length > 0 ? { do: s.decorFinishOverrides } : {}),
           ...(Object.keys(s.hiddenDecor).length > 0 ? { hd: s.hiddenDecor } : {}),
           ...(Object.keys(s.roomOverrides).length > 0 ? { ro: s.roomOverrides } : {}),
         }
@@ -1355,16 +1452,19 @@ export const useDecorStore = create<DecorStoreState>()(
           draggingFurnitureId: null,
           surfaceMaterial: createInitialSurfaceMaterials(),
           surfaceRepeat: createInitialSurfaceRepeats(),
+          roomFloorOverrides: {},
           surfaceUpload: createInitialSurfaceUploads(),
           surfaceUploadRepeat: createInitialUploadRepeats(),
           previousSurfaceMaterial: {},
           decorFinish: { ...DEFAULT_DECOR_FINISH },
+          decorFinishOverrides: {},
           hiddenDecor: {},
           roomOverrides: {},
           activeSchemeId: BUILTIN_SCHEMES[0].id,
-          decorUpload: { tvWall: null, artwork: null },
+          decorUpload: { tvWall: null, artworkLiving: null, artworkFoyer: null },
           furnitureChoice: createInitialFurnitureChoices(),
           furnitureTransforms: {},
+          furnitureFinishOverrides: {},
           furnitureUpload: createInitialAnchorNullMap<string>(),
           furnitureTextureReport: createInitialAnchorNullMap<FurnitureTextureReport>(),
           uploads: {},
@@ -1398,17 +1498,20 @@ export const useDecorStore = create<DecorStoreState>()(
       },
     }),
     {
-      name: 'home-decor-3d:v6-schemes',
+      name: 'home-decor-3d:v7-individual',
       storage: createJSONStorage(() => localStorage),
       partialize: (state): PersistedSlice => ({
         surfaceMaterial: state.surfaceMaterial,
         surfaceRepeat: state.surfaceRepeat,
+        roomFloorOverrides: state.roomFloorOverrides,
         furnitureChoice: state.furnitureChoice,
         furnitureTransforms: state.furnitureTransforms,
+        furnitureFinishOverrides: state.furnitureFinishOverrides,
         wallMode: state.wallMode,
         lightingPreset: state.lightingPreset,
         customLighting: state.customLighting,
         decorFinish: state.decorFinish,
+        decorFinishOverrides: state.decorFinishOverrides,
         hiddenDecor: state.hiddenDecor,
         roomOverrides: state.roomOverrides,
         savedSchemes: state.savedSchemes,

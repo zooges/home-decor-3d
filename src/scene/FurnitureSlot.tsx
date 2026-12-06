@@ -3,7 +3,7 @@ import { type ThreeEvent, useThree } from '@react-three/fiber'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { APARTMENT_DIMENSIONS } from '../catalog/floorPlan'
-import { getFurnitureOrFallback } from '../catalog/furniture'
+import { FURNITURE_FINISH_OPTIONS, getFurnitureOrFallback } from '../catalog/furniture'
 import { getDefaultFurnitureTransform, useDecorStore } from '../store/useDecorStore'
 import type { Anchor, UploadedImage } from '../types/decor'
 import { kelvinToHex } from '../utils/colorTemp'
@@ -26,6 +26,8 @@ const FLOOR_PLANE = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)
 interface OriginalMaterialSnapshot {
   map: THREE.Texture | null
   colorHex: number
+  roughness: number
+  metalness: number
 }
 
 type TextureCapableMaterial =
@@ -123,6 +125,7 @@ export function FurnitureSlot({ anchor }: { anchor: Anchor }) {
   const { camera, gl } = useThree()
   const furnitureId = useDecorStore((s) => s.furnitureChoice[anchor.id])
   const customTransform = useDecorStore((s) => s.furnitureTransforms[anchor.id])
+  const furnitureFinishId = useDecorStore((s) => s.furnitureFinishOverrides[anchor.id])
   const uploadId = useDecorStore((s) => s.furnitureUpload[anchor.id])
   const upload = useDecorStore((s) => (uploadId ? s.uploads[uploadId] : undefined))
   const customGlb = useDecorStore((s) => s.furnitureCustomGlb[anchor.id])
@@ -285,6 +288,8 @@ export function FurnitureSlot({ anchor }: { anchor: Anchor }) {
         mat.userData.__origSnapshot = {
           map: mat.map,
           colorHex: mat.color.getHex(),
+          roughness: mat instanceof THREE.MeshStandardMaterial ? mat.roughness : 0.8,
+          metalness: mat instanceof THREE.MeshStandardMaterial ? mat.metalness : 0,
         } satisfies OriginalMaterialSnapshot
       }
       if (REPLACEABLE_MATERIAL_PATTERN.test(mat.name)) {
@@ -329,6 +334,56 @@ export function FurnitureSlot({ anchor }: { anchor: Anchor }) {
       uploadId: upload.id,
     })
   }, [anchor.id, asset.id, glbInstance, setFurnitureTextureReport, upload, uploadTexture])
+
+  // 独立单件家具配色与材质覆盖（无上传贴图时生效，支持任意单件家具独立换色）
+  useEffect(() => {
+    const group = modelGroupRef.current
+    if (!group || (upload && uploadTexture)) return
+    const opt = furnitureFinishId
+      ? FURNITURE_FINISH_OPTIONS.find((f) => f.id === furnitureFinishId)
+      : undefined
+    const materials = collectMaterials(group)
+
+    for (const mat of materials) {
+      if (!mat.userData.__origSnapshot) {
+        mat.userData.__origSnapshot = {
+          map: mat.map,
+          colorHex: mat.color.getHex(),
+          roughness: mat instanceof THREE.MeshStandardMaterial ? mat.roughness : 0.8,
+          metalness: mat instanceof THREE.MeshStandardMaterial ? mat.metalness : 0,
+        } satisfies OriginalMaterialSnapshot
+      }
+      const snap = mat.userData.__origSnapshot as OriginalMaterialSnapshot
+      const lower = (mat.name || '').toLowerCase()
+      const isSkip = /bulb|screen|glass|chrome|leaf|leaves|dirt|ground/i.test(lower)
+      const isPrimaryTarget =
+        !isSkip &&
+        (REPLACEABLE_MATERIAL_PATTERN.test(mat.name) ||
+          /pot|ceramic|marble|vase|table|chair|sofa|bed|cabinet|frame/i.test(lower))
+
+      if (!opt || !opt.color || !isPrimaryTarget) {
+        mat.color.setHex(snap.colorHex)
+        if (mat instanceof THREE.MeshStandardMaterial) {
+          mat.roughness = snap.roughness
+          mat.metalness = snap.metalness
+        }
+        mat.needsUpdate = true
+        continue
+      }
+
+      mat.color.set(opt.color)
+      if (mat instanceof THREE.MeshStandardMaterial) {
+        mat.roughness = opt.roughness
+        mat.metalness = opt.metalness
+        if (mat instanceof THREE.MeshPhysicalMaterial) {
+          mat.sheen = opt.isFabric ? 0.72 : 0.0
+          mat.specularIntensity = opt.isFabric ? 0.14 : 0.55
+          mat.sheenColor.copy(mat.color).lerp(new THREE.Color('#fffaf2'), 0.45)
+        }
+      }
+      mat.needsUpdate = true
+    }
+  }, [anchor.id, asset.id, furnitureFinishId, glbInstance, upload, uploadTexture])
 
   /**
    * 选中后直接在地面平面按住拖动家具，无需先切移动模式

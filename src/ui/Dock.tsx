@@ -137,18 +137,19 @@ function MaterialsTabPanel({ surface, onChangeSurface }: { surface: SurfaceId; o
       )}
 
       <div className="section-head">
-        <h2 className="section-head__title">软硬装细节元素</h2>
-        <span className="section-head__meta">皆可换材或删除</span>
+        <h2 className="section-head__title">全屋 21 组独立软硬装</h2>
+        <span className="section-head__meta">皆可单件换材或删除</span>
       </div>
 
-      <div className="dock__selector-row" role="group" aria-label="选择可编辑软硬装">
+      <div className="dock__selector-row dock__selector-row--scroll" role="group" aria-label="选择可编辑软硬装">
         {BUILTIN_DECOR_IDS.map((id) => {
           const spec = BUILTIN_DECOR_SPECS[id]
           const active = selected?.kind === 'decor' && selected.id === id
           const isDel = Boolean(hiddenDecor[id])
           const hasUpload =
             (id === 'tvWall' && Boolean(decorUploadMap.tvWall)) ||
-            (id === 'artwork' && Boolean(decorUploadMap.artwork))
+            (id === 'artworkLiving' && Boolean(decorUploadMap.artworkLiving)) ||
+            (id === 'artworkFoyer' && Boolean(decorUploadMap.artworkFoyer))
           return (
             <button
               key={id}

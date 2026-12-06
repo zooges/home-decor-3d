@@ -13,12 +13,15 @@ export interface ShareableScheme {
   v: 2
   sm?: Partial<Record<SurfaceId, string>>
   sr?: Partial<Record<SurfaceId, [number, number]>>
+  rf?: Record<string, string>
   fc?: Record<string, string>
   ft?: Record<string, FurnitureTransform>
+  ff?: Record<string, string>
   wm?: WallDisplayMode
   lp?: LightingPresetId
   cl?: Partial<CustomLightingState>
   df?: Partial<DecorFinishState>
+  do?: Partial<Record<BuiltInDecorId, string>>
   hd?: Partial<Record<BuiltInDecorId, boolean>>
   ro?: Record<string, RoomOverride>
 }
@@ -65,12 +68,15 @@ export function readSchemeFromUrl(): ShareableScheme | null {
       v: 2,
       sm: parsed.sm,
       sr: parsed.sr,
+      rf: parsed.rf,
       fc: parsed.fc,
       ft: parsed.ft,
+      ff: parsed.ff,
       wm: parsed.wm,
       lp: parsed.lp,
       cl: parsed.cl,
       df: parsed.df,
+      do: parsed.do,
       hd: parsed.hd,
       ro: parsed.ro,
     }

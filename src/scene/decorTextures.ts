@@ -27,6 +27,23 @@ function loadTiledTex(
   return tex
 }
 
+const CALIBRATED_DIFF_MAP: Record<string, string> = {
+  'textures/pbr/rough_linen': 'diff_light.jpg',
+  'textures/pbr/poly_wool_herringbone': 'diff_light.jpg',
+  'textures/pbr/white_plaster_02': 'diff_bright.jpg',
+  'textures/pbr/clay_plaster': 'diff_bright.jpg',
+}
+
+const CALIBRATED_ROUGH_MAP: Record<string, string> = {
+  'textures/pbr/rough_linen': 'rough_matte.jpg',
+  'textures/pbr/poly_wool_herringbone': 'rough_matte.jpg',
+  'textures/pbr/herringbone_parquet': 'rough_satin.jpg',
+  'textures/pbr/laminate_floor_02': 'rough_satin.jpg',
+  'textures/pbr/terrazzo_tiles': 'rough_honed.jpg',
+  'textures/pbr/brown_leather': 'rough_satin.jpg',
+  'textures/pbr/marble_01': 'rough_honed.jpg',
+}
+
 export function getDecorPbrSet(
   pbrDir: string,
   repeat: [number, number] = [2, 2]
@@ -35,10 +52,12 @@ export function getDecorPbrSet(
   const cached = pbrCache.get(key)
   if (cached) return cached
 
+  const diffFile = CALIBRATED_DIFF_MAP[pbrDir] ?? 'diff.jpg'
+  const roughFile = CALIBRATED_ROUGH_MAP[pbrDir] ?? 'rough.jpg'
   const set: DecorPbrSet = {
-    map: loadTiledTex(`${pbrDir}/diff.jpg`, THREE.SRGBColorSpace, repeat),
+    map: loadTiledTex(`${pbrDir}/${diffFile}`, THREE.SRGBColorSpace, repeat),
     normalMap: loadTiledTex(`${pbrDir}/nor.jpg`, THREE.NoColorSpace, repeat),
-    roughnessMap: loadTiledTex(`${pbrDir}/rough.jpg`, THREE.NoColorSpace, repeat),
+    roughnessMap: loadTiledTex(`${pbrDir}/${roughFile}`, THREE.NoColorSpace, repeat),
   }
   pbrCache.set(key, set)
   return set

@@ -2,6 +2,7 @@ import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useRef } from 'react'
 import * as THREE from 'three'
 import { clampVrWorldPos, useDecorStore } from '../store/useDecorStore'
+import { computeAdaptiveFov } from './RoomScene'
 
 const WALK_SPEED = 2.65
 const PITCH_MIN = -0.92
@@ -19,8 +20,9 @@ function shortestAngleDiff(from: number, to: number): number {
  * - 支持地面点击平滑漫步、WASD / 方向键自由行走、房间传送点与小地图瞬移、站姿(1.60m)/坐姿(1.15m)切换
  */
 export function VrController() {
-  const { camera, gl } = useThree()
+  const { camera, gl, size } = useThree()
   const viewMode = useDecorStore((s) => s.viewMode)
+  const cameraLens = useDecorStore((s) => s.cameraLens)
   const vrTeleportTarget = useDecorStore((s) => s.vrTeleportTarget)
 
   const posRef = useRef(new THREE.Vector3())
@@ -42,10 +44,14 @@ export function VrController() {
   const syncTimerRef = useRef(0)
   const eulerRef = useRef(new THREE.Euler(0, 0, 0, 'YXZ'))
 
-  // 进入/退出 VR 时切换视角 FOV 并初始化人眼位置
+  // 进入/退出 VR 或切换横竖屏/焦段时同步自然广角 FOV 并初始化人眼位置
   useEffect(() => {
     if (camera instanceof THREE.PerspectiveCamera) {
-      camera.fov = viewMode === 'vr' ? 58 : 54
+      const vrLens = cameraLens === 'eye' ? 'standard' : 'wide'
+      camera.fov =
+        viewMode === 'vr'
+          ? computeAdaptiveFov(vrLens, size.width, size.height)
+          : computeAdaptiveFov(cameraLens, size.width, size.height)
       camera.updateProjectionMatrix()
     }
     if (viewMode === 'vr') {
@@ -64,7 +70,7 @@ export function VrController() {
       dragLookRef.current.active = false
       glideRef.current.active = false
     }
-  }, [camera, viewMode])
+  }, [camera, cameraLens, size.height, size.width, viewMode])
 
   // 响应地面点击平滑行走 / 房间传送 / 户型小地图点击
   useEffect(() => {

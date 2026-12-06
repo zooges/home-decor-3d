@@ -1,6 +1,6 @@
 import { BUILTIN_SCHEMES } from '../catalog/presets'
 import { useDecorStore } from '../store/useDecorStore'
-import type { CameraPresetId } from '../types/decor'
+import type { CameraLensId, CameraPresetId } from '../types/decor'
 import { copyTextToClipboard } from '../utils/shareState'
 import {
   BookmarkIcon,
@@ -15,9 +15,16 @@ import {
 
 const QUICK_VIEWS: Array<{ id: CameraPresetId; label: string }> = [
   { id: 'living', label: '客餐厅' },
+  { id: 'southView', label: '南向大横厅' },
   { id: 'master', label: '主卧' },
   { id: 'overview', label: '全屋鸟瞰' },
   { id: 'top', label: '平面图' },
+]
+
+const LENS_CYCLE: Array<{ id: CameraLensId; label: string; tip: string }> = [
+  { id: 'wide', label: '21mm广角', tip: '建筑广角镜头（64°，手机竖屏自动加宽，真实展现 6.7m 大横厅）' },
+  { id: 'standard', label: '28mm标准', tip: '标准建筑镜头（54°）' },
+  { id: 'eye', label: '35mm人眼', tip: '人眼自然透视镜头（46°）' },
 ]
 
 export function TopBar({
@@ -33,6 +40,8 @@ export function TopBar({
   const setViewMode = useDecorStore((s) => s.setViewMode)
   const cameraPreset = useDecorStore((s) => s.cameraPreset)
   const triggerCameraPreset = useDecorStore((s) => s.triggerCameraPreset)
+  const cameraLens = useDecorStore((s) => s.cameraLens)
+  const setCameraLens = useDecorStore((s) => s.setCameraLens)
   const wallMode = useDecorStore((s) => s.wallMode)
   const setWallMode = useDecorStore((s) => s.setWallMode)
   const savedSchemes = useDecorStore((s) => s.savedSchemes)
@@ -44,6 +53,17 @@ export function TopBar({
 
   const allSchemes = [...BUILTIN_SCHEMES, ...savedSchemes]
   const activeScheme = allSchemes.find((s) => s.id === activeSchemeId)
+  const activeLensIdx = Math.max(
+    0,
+    LENS_CYCLE.findIndex((l) => l.id === cameraLens)
+  )
+  const activeLens = LENS_CYCLE[activeLensIdx]
+
+  const handleCycleLens = () => {
+    const next = LENS_CYCLE[(activeLensIdx + 1) % LENS_CYCLE.length]
+    setCameraLens(next.id)
+    showToast(`已切换镜头焦段：${next.label}`, 'info')
+  }
 
   const handleToggleVr = () => {
     if (viewMode === 'vr') {
@@ -152,15 +172,25 @@ export function TopBar({
         </nav>
 
         {viewMode === 'orbit' && (
-          <button
-            type="button"
-            className={`btn btn--cutaway ${wallMode === 'cutaway' ? 'is-toggled' : ''}`}
-            onClick={() => setWallMode(wallMode === 'full' ? 'cutaway' : 'full')}
-            aria-pressed={wallMode === 'cutaway'}
-            title="切换完整 2.9m 毛坯层高或 1.38m 矮墙剖视"
-          >
-            <span>{wallMode === 'cutaway' ? '恢复全高' : '矮墙剖视'}</span>
-          </button>
+          <>
+            <button
+              type="button"
+              className="btn btn--cutaway"
+              onClick={handleCycleLens}
+              title={activeLens.tip}
+            >
+              <span>{activeLens.label}</span>
+            </button>
+            <button
+              type="button"
+              className={`btn btn--cutaway ${wallMode === 'cutaway' ? 'is-toggled' : ''}`}
+              onClick={() => setWallMode(wallMode === 'full' ? 'cutaway' : 'full')}
+              aria-pressed={wallMode === 'cutaway'}
+              title="切换完整 2.9m 毛坯层高或 1.38m 矮墙剖视"
+            >
+              <span>{wallMode === 'cutaway' ? '恢复全高' : '矮墙剖视'}</span>
+            </button>
+          </>
         )}
       </div>
 

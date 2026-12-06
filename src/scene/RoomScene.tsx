@@ -1,6 +1,6 @@
 import { ContactShadows, Environment, OrbitControls } from '@react-three/drei'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
-import { Bloom, EffectComposer, N8AO, ToneMapping } from '@react-three/postprocessing'
+import { Bloom, EffectComposer, N8AO, ToneMapping, Vignette } from '@react-three/postprocessing'
 import { ToneMappingMode } from 'postprocessing'
 import { Component, type ReactNode, Suspense, useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
@@ -8,7 +8,7 @@ import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
 import { ANCHORS, CAMERA_PRESETS } from '../catalog/anchors'
 import { toWorldX, toWorldZ } from '../catalog/floorPlan'
 import { useDecorStore } from '../store/useDecorStore'
-import type { LightingPresetId } from '../types/decor'
+import type { CameraLensId, LightingPresetId } from '../types/decor'
 import { kelvinToHex } from '../utils/colorTemp'
 import { CeilingLightFixtures } from './CeilingLightFixtures'
 import { resetPointerCursor } from './cursorManager'
@@ -16,6 +16,22 @@ import { FurnitureSlot } from './FurnitureSlot'
 import { Room } from './Room'
 import { resolvePublicUrl } from './useOptionalGltf'
 import { VrController } from './VrController'
+
+export const LENS_BASE_VFOV: Record<CameraLensId, number> = {
+  wide: 64, // 21mm 建筑广角，真实还原 6.7m 大横厅开阔感
+  standard: 54, // 28mm 标准家装镜头
+  eye: 46, // 35mm 人眼自然透视
+}
+
+/**
+ * 自适应横竖屏视场角：手机竖屏时自动补偿垂直 FOV，防止水平视场萎缩成 26° 长焦望远镜
+ */
+export function computeAdaptiveFov(lens: CameraLensId, width: number, height: number): number {
+  const base = LENS_BASE_VFOV[lens]
+  const aspect = height > 0 ? width / height : 1.6
+  if (aspect >= 1.0) return base
+  return Math.min(84, Math.round((base + (1 - aspect) * 34) * 10) / 10)
+}
 
 class SceneErrorBoundary extends Component<
   { children: ReactNode },
@@ -61,59 +77,59 @@ interface LightingConfig {
 const LIGHTING_CONFIGS: Record<LightingPresetId, LightingConfig> = {
   daylight: {
     background: '#e5e0d6',
-    ambientBase: 0.22,
+    ambientBase: 0.09,
     ambientColor: '#fffbf4',
-    hemiSky: '#f4f6fa',
-    hemiGround: '#a2927e',
-    hemiBase: 0.36,
-    sunPos: [-4.4, 8.6, 13.8],
-    sunBase: 1.42,
-    sunColor: '#fff2dc',
-    fillBase: 0.28,
-    fillColor: '#e6effa',
-    envBase: 0.72,
+    hemiSky: '#eef4fc',
+    hemiGround: '#9c8a74',
+    hemiBase: 0.2,
+    sunPos: [-4.4, 8.2, 14.2],
+    sunBase: 1.95,
+    sunColor: '#fff0d6',
+    fillBase: 0.14,
+    fillColor: '#dfeafa',
+    envBase: 0.62,
   },
   warm: {
     background: '#dad0c2',
-    ambientBase: 0.18,
-    ambientColor: '#ffe3c2',
-    hemiSky: '#ffd6aa',
-    hemiGround: '#7f6953',
-    hemiBase: 0.28,
-    sunPos: [-7.8, 4.8, 12.2],
-    sunBase: 1.25,
-    sunColor: '#ffc285',
-    fillBase: 0.22,
-    fillColor: '#f2dac2',
-    envBase: 0.58,
+    ambientBase: 0.08,
+    ambientColor: '#ffe0ba',
+    hemiSky: '#ffd3a4',
+    hemiGround: '#7a634c',
+    hemiBase: 0.16,
+    sunPos: [-7.8, 4.6, 12.2],
+    sunBase: 1.65,
+    sunColor: '#ffbe7d',
+    fillBase: 0.12,
+    fillColor: '#eed4ba',
+    envBase: 0.5,
   },
   night: {
-    background: '#171b24',
-    ambientBase: 0.08,
-    ambientColor: '#283248',
-    hemiSky: '#232e44',
-    hemiGround: '#2e241b',
-    hemiBase: 0.14,
+    background: '#141821',
+    ambientBase: 0.05,
+    ambientColor: '#242e44',
+    hemiSky: '#1f293e',
+    hemiGround: '#292017',
+    hemiBase: 0.1,
     sunPos: [-4.2, 8.8, 13.8],
-    sunBase: 1.1,
+    sunBase: 0.9,
     sunColor: '#9fb4dc',
-    fillBase: 0.08,
-    fillColor: '#2e3a52',
-    envBase: 0.22,
+    fillBase: 0.05,
+    fillColor: '#2a364e',
+    envBase: 0.2,
   },
   studio: {
-    background: '#eae8e4',
-    ambientBase: 0.36,
+    background: '#e9e7e3',
+    ambientBase: 0.18,
     ambientColor: '#ffffff',
     hemiSky: '#ffffff',
-    hemiGround: '#c4bfb7',
-    hemiBase: 0.44,
+    hemiGround: '#beb8af',
+    hemiBase: 0.28,
     sunPos: [-4.8, 11.4, 9.6],
-    sunBase: 1.28,
+    sunBase: 1.55,
     sunColor: '#ffffff',
-    fillBase: 0.42,
+    fillBase: 0.22,
     fillColor: '#ffffff',
-    envBase: 0.82,
+    envBase: 0.72,
   },
 }
 
@@ -121,15 +137,27 @@ const DEFAULT_PRESET = CAMERA_PRESETS[0]
 
 function CameraController() {
   const controlsRef = useRef<OrbitControlsImpl>(null)
-  const { camera } = useThree()
+  const { camera, size } = useThree()
   const viewMode = useDecorStore((s) => s.viewMode)
   const cameraPreset = useDecorStore((s) => s.cameraPreset)
   const cameraTrigger = useDecorStore((s) => s.cameraTrigger)
+  const cameraLens = useDecorStore((s) => s.cameraLens)
   const gizmoDragging = useDecorStore((s) => s.gizmoDragging)
 
   const animatingRef = useRef(false)
   const desiredPosRef = useRef(new THREE.Vector3(...DEFAULT_PRESET.position))
   const desiredTargetRef = useRef(new THREE.Vector3(...DEFAULT_PRESET.target))
+
+  useEffect(() => {
+    if (viewMode === 'vr') return
+    if (camera instanceof THREE.PerspectiveCamera) {
+      const targetFov = computeAdaptiveFov(cameraLens, size.width, size.height)
+      if (Math.abs(camera.fov - targetFov) > 0.1) {
+        camera.fov = targetFov
+        camera.updateProjectionMatrix()
+      }
+    }
+  }, [camera, cameraLens, size.height, size.width, viewMode])
 
   useEffect(() => {
     if (viewMode === 'vr') {
@@ -195,19 +223,20 @@ function ArchitecturalRenderEffects() {
   return (
     <EffectComposer multisampling={4} enableNormalPass>
       <N8AO
-        aoRadius={0.62}
-        intensity={1.75}
+        aoRadius={0.68}
+        intensity={1.95}
         distanceFalloff={0.85}
         quality="medium"
-        color="#2a2118"
+        color="#251c14"
       />
       <Bloom
         mipmapBlur
-        luminanceThreshold={lightingPreset === 'night' ? 0.92 : 1.08}
-        intensity={lightingPreset === 'night' ? 0.48 : 0.32}
-        radius={0.58}
+        luminanceThreshold={lightingPreset === 'night' ? 0.94 : 1.12}
+        intensity={lightingPreset === 'night' ? 0.42 : 0.24}
+        radius={0.55}
       />
-      <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
+      <Vignette offset={0.34} darkness={0.22} />
+      <ToneMapping mode={ToneMappingMode.AGX} />
     </EffectComposer>
   )
 }
@@ -245,7 +274,7 @@ export function RoomScene() {
         <Canvas
           shadows="percentage"
           dpr={[1, 2]}
-          camera={{ position: DEFAULT_PRESET.position, fov: 54, near: 0.08, far: 95 }}
+          camera={{ position: DEFAULT_PRESET.position, fov: 64, near: 0.08, far: 95 }}
           gl={{
             antialias: true,
             preserveDrawingBuffer: true,
@@ -293,67 +322,67 @@ export function RoomScene() {
             color={lighting.fillColor}
           />
 
-          {/* 室内可控分区灯光系统（色温 2700K-5500K / 亮度 / 主灯、灯带、氛围灯独立开关） */}
+          {/* 室内可控分区灯光系统（配合 Cycles GI 光照图：日间克制点光保留自然明暗立体感，暖光与夜景充盈饱满） */}
           {/* 西侧客厅主灯与电视墙洗墙 */}
           <pointLight
             position={[toWorldX(2.05), 2.58, toWorldZ(8.25)]}
-            intensity={1.95 * mainMult + 0.55 * coveMult}
-            distance={8.6}
+            intensity={(isDarkSky ? 2.4 : 1.15) * mainMult + 0.35 * coveMult}
+            distance={8.2}
             decay={2}
             color={lightColor}
           />
           {/* 沙发后方东侧餐区吊灯 */}
           <pointLight
-            position={[toWorldX(5.12), 2.02, toWorldZ(8.25)]}
-            intensity={2.05 * mainMult + 0.45 * coveMult}
-            distance={6.8}
+            position={[toWorldX(4.94), 2.02, toWorldZ(8.25)]}
+            intensity={(isDarkSky ? 2.3 : 1.25) * mainMult + 0.32 * coveMult}
+            distance={6.4}
             decay={2}
             color={lightColor}
           />
           {/* 北侧玄关过道与落地阅读灯补光 */}
           <pointLight
             position={[toWorldX(1.65), 2.38, toWorldZ(4.35)]}
-            intensity={1.35 * mainMult + 0.65 * accentMult}
-            distance={6.2}
+            intensity={(isDarkSky ? 1.5 : 0.8) * mainMult + 0.5 * accentMult}
+            distance={6.0}
             decay={2}
             color={lightColor}
           />
           {/* 主卧主灯与床头暖光 */}
           <pointLight
             position={[toWorldX(8.62), 2.48, toWorldZ(9.65)]}
-            intensity={1.75 * mainMult + 0.9 * accentMult}
-            distance={6.5}
+            intensity={(isDarkSky ? 2.0 : 1.05) * mainMult + 0.65 * accentMult}
+            distance={6.2}
             decay={2}
             color={lightColor}
           />
-          {/* 厨房、北向次卧与过道补光（保障 VR 全屋漫游与夜景模式通透自然） */}
+          {/* 厨房、北向次卧与过道补光 */}
           <pointLight
             position={[toWorldX(1.48), 2.46, toWorldZ(1.05)]}
-            intensity={1.35 * mainMult + 0.45 * coveMult}
-            distance={5.2}
+            intensity={(isDarkSky ? 1.5 : 0.85) * mainMult + 0.3 * coveMult}
+            distance={5.0}
             decay={2}
             color={lightColor}
           />
           <pointLight
             position={[toWorldX(4.35), 2.5, toWorldZ(3.85)]}
-            intensity={1.25 * mainMult}
-            distance={5.4}
+            intensity={(isDarkSky ? 1.4 : 0.78) * mainMult}
+            distance={5.2}
             decay={2}
             color={lightColor}
           />
           <pointLight
             position={[toWorldX(8.72), 2.5, toWorldZ(3.85)]}
-            intensity={1.25 * mainMult}
-            distance={5.4}
+            intensity={(isDarkSky ? 1.4 : 0.78) * mainMult}
+            distance={5.2}
             decay={2}
             color={lightColor}
           />
 
-          {/* 实拍 360° 建筑摄影棚级 HDRI 环境光照（赋予大理石、真皮、实木、瓷瓶与金属真实高光倒影） */}
+          {/* 实拍 360° 建筑摄影棚级 HDRI 环境光照 */}
           <Suspense fallback={null}>
             <Environment
               files={resolvePublicUrl('textures/studio-interior.hdr')}
-              environmentIntensity={envIntensity * 0.85}
+              environmentIntensity={envIntensity * 0.68}
             />
           </Suspense>
 
@@ -366,12 +395,12 @@ export function RoomScene() {
 
           <ContactShadows
             position={[0, 0.004, 0]}
-            opacity={0.36}
+            opacity={0.48}
             scale={15.5}
-            blur={1.85}
-            far={2.6}
-            resolution={512}
-            color="#2b2218"
+            blur={1.45}
+            far={1.8}
+            resolution={1024}
+            color="#221911"
           />
 
           <ArchitecturalRenderEffects />

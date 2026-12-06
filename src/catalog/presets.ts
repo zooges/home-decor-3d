@@ -1,6 +1,6 @@
-import type { SavedScheme } from '../types/decor'
+import type { BuiltInDecorId, SavedScheme } from '../types/decor'
 import { ANCHORS } from './anchors'
-import { DEFAULT_DECOR_FINISH } from './decorElements'
+import { BUILTIN_DECOR_IDS, DEFAULT_DECOR_FINISH } from './decorElements'
 import { DEFAULT_FURNITURE_CHOICE } from './furniture'
 import { DEFAULT_SURFACE_MATERIAL, DEFAULT_SURFACE_REPEAT } from './materials'
 
@@ -13,6 +13,16 @@ function createAllHiddenFurniture() {
       rotationY: a.rotationY,
       scale: 1,
       hidden: true,
+    }
+  }
+  return map
+}
+
+function createAllHiddenDecor(): Partial<Record<BuiltInDecorId, boolean>> {
+  const map: Partial<Record<BuiltInDecorId, boolean>> = {}
+  for (const id of BUILTIN_DECOR_IDS) {
+    if (id !== 'doors') {
+      map[id] = true
     }
   }
   return map
@@ -36,20 +46,23 @@ export const BUILTIN_SCHEMES: SavedScheme[] = [
         wetFloor: [...DEFAULT_SURFACE_REPEAT.wetFloor],
         ceiling: [...DEFAULT_SURFACE_REPEAT.ceiling],
       },
+      roomFloorOverrides: {},
       furnitureChoice: { ...DEFAULT_FURNITURE_CHOICE },
       furnitureTransforms: {},
+      furnitureFinishOverrides: {},
       wallMode: 'full',
       lightingPreset: 'daylight',
       customLighting: {
         ceilingStyle: 'linear-brass',
         kelvin: 3300,
-        interiorBrightness: 0.95,
+        interiorBrightness: 0.92,
         sunBrightness: 1.05,
         coveLedOn: true,
         mainLightsOn: true,
         accentLampsOn: true,
       },
       decorFinish: { ...DEFAULT_DECOR_FINISH },
+      decorFinishOverrides: {},
       hiddenDecor: {},
       roomOverrides: {},
     },
@@ -77,6 +90,7 @@ export const BUILTIN_SCHEMES: SavedScheme[] = [
         wetFloor: [1.3, 1.3],
         ceiling: [1.5, 1.5],
       },
+      roomFloorOverrides: {},
       furnitureChoice: {
         ...DEFAULT_FURNITURE_CHOICE,
         sofa: 'sofa-midcentury-leather',
@@ -85,6 +99,7 @@ export const BUILTIN_SCHEMES: SavedScheme[] = [
         plantLiving: 'plant-terracotta-tree',
       },
       furnitureTransforms: {},
+      furnitureFinishOverrides: {},
       wallMode: 'full',
       lightingPreset: 'night',
       customLighting: {
@@ -106,7 +121,9 @@ export const BUILTIN_SCHEMES: SavedScheme[] = [
         wardrobeStyle: 'wardrobe-walnut',
         sideboardStyle: 'sideboard-walnut',
         artworkStyle: 'art-arch',
+        doorStyle: 'door-walnut',
       },
+      decorFinishOverrides: {},
       hiddenDecor: {},
       roomOverrides: {},
     },
@@ -134,8 +151,10 @@ export const BUILTIN_SCHEMES: SavedScheme[] = [
         wetFloor: [1.3, 1.3],
         ceiling: [1.5, 1.5],
       },
+      roomFloorOverrides: {},
       furnitureChoice: { ...DEFAULT_FURNITURE_CHOICE },
       furnitureTransforms: createAllHiddenFurniture(),
+      furnitureFinishOverrides: {},
       wallMode: 'full',
       lightingPreset: 'studio',
       customLighting: {
@@ -148,15 +167,8 @@ export const BUILTIN_SCHEMES: SavedScheme[] = [
         accentLampsOn: false,
       },
       decorFinish: { ...DEFAULT_DECOR_FINISH, tvWallLedOn: false },
-      hiddenDecor: {
-        tvWall: true,
-        curtain: true,
-        rug: true,
-        wardrobe: true,
-        sideboard: true,
-        artwork: true,
-        chandelier: true,
-      },
+      decorFinishOverrides: {},
+      hiddenDecor: createAllHiddenDecor(),
       roomOverrides: {},
     },
   },

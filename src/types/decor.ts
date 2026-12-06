@@ -6,12 +6,28 @@ export type FurnitureCategory = 'sofa' | 'table' | 'chair' | 'lamp' | 'cabinet' 
 
 export type BuiltInDecorId =
   | 'tvWall'
-  | 'curtain'
-  | 'rug'
-  | 'wardrobe'
+  | 'masterHeadboard'
+  | 'curtainLiving'
+  | 'curtainMaster'
+  | 'rugLiving'
+  | 'rugMaster'
+  | 'wardrobeMaster'
+  | 'wardrobeBed1'
+  | 'wardrobeBed2'
+  | 'laundryCabinet'
+  | 'entryCabinet'
+  | 'kitchenCabinets'
+  | 'bathFixtures'
   | 'sideboard'
-  | 'artwork'
-  | 'chandelier'
+  | 'balconySet'
+  | 'artworkLiving'
+  | 'artworkFoyer'
+  | 'doors'
+  | 'chandelierLiving'
+  | 'chandelierDining'
+  | 'chandelierMaster'
+
+export type CameraLensId = 'wide' | 'standard' | 'eye'
 
 export interface DecorFinishState {
   tvWallPanel: string
@@ -22,9 +38,10 @@ export interface DecorFinishState {
   wardrobeStyle: string
   sideboardStyle: string
   artworkStyle: string
+  doorStyle: string
 }
 
-export type CameraPresetId = 'living' | 'overview' | 'master' | 'bedrooms' | 'top'
+export type CameraPresetId = 'living' | 'southView' | 'overview' | 'master' | 'bedrooms' | 'top'
 
 export type ViewMode = 'orbit' | 'vr'
 
@@ -44,12 +61,15 @@ export interface RoomOverride {
 export interface SchemeSnapshot {
   surfaceMaterial: Record<SurfaceId, string>
   surfaceRepeat: Record<SurfaceId, [number, number]>
+  roomFloorOverrides: Record<string, string>
   furnitureChoice: Record<string, string>
   furnitureTransforms: Record<string, FurnitureTransform>
+  furnitureFinishOverrides: Record<string, string>
   wallMode: WallDisplayMode
   lightingPreset: LightingPresetId
   customLighting: CustomLightingState
   decorFinish: DecorFinishState
+  decorFinishOverrides: Partial<Record<BuiltInDecorId, string>>
   hiddenDecor: Partial<Record<BuiltInDecorId, boolean>>
   roomOverrides: Record<string, RoomOverride>
 }

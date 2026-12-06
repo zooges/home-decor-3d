@@ -8,11 +8,12 @@ import { formatFileSize, processUploadedImage, UploadValidationError } from '../
 import { UploadIcon } from './Icons'
 
 type UploadPurpose = 'surface' | 'furniture' | 'decor'
-type DecorUploadTarget = 'tvWall' | 'artwork'
+type DecorUploadTarget = 'tvWall' | 'artworkLiving' | 'artworkFoyer'
 
 const DECOR_UPLOAD_LABELS: Record<DecorUploadTarget, string> = {
   tvWall: '客厅电视背景墙岩板区',
-  artwork: '客餐厅墙面装饰挂画',
+  artworkLiving: '餐区东墙大幅装饰画',
+  artworkFoyer: '玄关西墙装饰挂画',
 }
 
 export function Uploader() {
@@ -43,7 +44,12 @@ export function Uploader() {
     } else if (selected.kind === 'furniture') {
       setPurpose('furniture')
       setTargetAnchorId(selected.anchorId)
-    } else if (selected.kind === 'decor' && (selected.id === 'tvWall' || selected.id === 'artwork')) {
+    } else if (
+      selected.kind === 'decor' &&
+      (selected.id === 'tvWall' ||
+        selected.id === 'artworkLiving' ||
+        selected.id === 'artworkFoyer')
+    ) {
       setPurpose('decor')
       setTargetDecor(selected.id)
     }
@@ -167,7 +173,8 @@ export function Uploader() {
             onChange={(e) => setTargetDecor(e.target.value as DecorUploadTarget)}
           >
             <option value="tvWall">{DECOR_UPLOAD_LABELS.tvWall}</option>
-            <option value="artwork">{DECOR_UPLOAD_LABELS.artwork}</option>
+            <option value="artworkLiving">{DECOR_UPLOAD_LABELS.artworkLiving}</option>
+            <option value="artworkFoyer">{DECOR_UPLOAD_LABELS.artworkFoyer}</option>
           </select>
         ) : (
           <select

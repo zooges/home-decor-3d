@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import {
   CURTAIN_OPTIONS,
+  DOOR_OPTIONS,
   findOptionOrFirst,
   RUG_OPTIONS,
   SIDEBOARD_OPTIONS,
@@ -25,8 +26,9 @@ import {
   type WallOpeningSpec,
   type WallSpec,
 } from '../catalog/floorPlan'
+import { getMaterialById } from '../catalog/materials'
 import { useDecorStore } from '../store/useDecorStore'
-import type { BuiltInDecorId, SurfaceId, WallDisplayMode } from '../types/decor'
+import type { BuiltInDecorId, LightingPresetId, SurfaceId, WallDisplayMode } from '../types/decor'
 import { kelvinToHex } from '../utils/colorTemp'
 import { ApartmentFixtures } from './ApartmentFixtures'
 import { popPointerCursor, pushPointerCursor } from './cursorManager'
@@ -37,7 +39,10 @@ import {
   getBuiltInArtworkTexture,
   getDecorPbrSet,
 } from './decorTextures'
-import { enhanceModelMaterialsWithMicroPbr } from './furniturePbrMaps'
+import {
+  enhanceModelMaterialsWithMicroPbr,
+  upgradeToPhysicalFabricMaterial,
+} from './furniturePbrMaps'
 import { LabelSprite } from './LabelSprite'
 import {
   cloneSceneWithUniqueMaterials,
@@ -51,64 +56,165 @@ const TILE_UNIT = APARTMENT_DIMENSIONS.tileUnit
 const FLOOR_SURFACES = new Set<SurfaceId>(['floor', 'bedroomFloor', 'wetFloor'])
 
 let cachedRoomAoTex: THREE.Texture | null = null
+let cachedRoomLightmapTex: THREE.Texture | null = null
 const aoLoader = new THREE.TextureLoader()
+const roomFloorMatCache = new Map<string, THREE.MeshStandardMaterial>()
 
-function useRoomCyclesAoTexture(): THREE.Texture | null {
-  const [tex, setTex] = useState<THREE.Texture | null>(cachedRoomAoTex)
+function getOrCreateOverrideFloorMaterial(materialId: string): THREE.MeshStandardMaterial | null {
+  const existing = roomFloorMatCache.get(materialId)
+  if (existing) return existing
+  const asset = getMaterialById(materialId)
+  if (!asset) return null
+  const mat = new THREE.MeshStandardMaterial({
+    name: `RoomFloorOverride_${materialId}`,
+    color: asset.tintColor ?? asset.color,
+    roughness: asset.roughness,
+    metalness: asset.metalness,
+    side: THREE.FrontSide,
+  })
+  const configure = (tex: THREE.Texture, isColor: boolean) => {
+    tex.wrapS = THREE.RepeatWrapping
+    tex.wrapT = THREE.RepeatWrapping
+    tex.repeat.set(asset.repeat[0], asset.repeat[1])
+    tex.anisotropy = 8
+    if (isColor) tex.colorSpace = THREE.SRGBColorSpace
+    tex.needsUpdate = true
+  }
+  if (asset.mapUrl) {
+    aoLoader.load(resolvePublicUrl(asset.mapUrl), (t) => {
+      configure(t, true)
+      mat.map = t
+      mat.needsUpdate = true
+    })
+  }
+  if (asset.normalUrl) {
+    aoLoader.load(resolvePublicUrl(asset.normalUrl), (t) => {
+      configure(t, false)
+      mat.normalMap = t
+      const ns = asset.normalScale ?? 0.55
+      mat.normalScale.set(ns, ns)
+      mat.needsUpdate = true
+    })
+  }
+  if (asset.roughnessUrl) {
+    aoLoader.load(resolvePublicUrl(asset.roughnessUrl), (t) => {
+      configure(t, false)
+      mat.roughnessMap = t
+      mat.needsUpdate = true
+    })
+  }
+  roomFloorMatCache.set(materialId, mat)
+  return mat
+}
+
+function useRoomCyclesMaps(): { aoTex: THREE.Texture | null; lightmapTex: THREE.Texture | null } {
+  const [aoTex, setAoTex] = useState<THREE.Texture | null>(cachedRoomAoTex)
+  const [lightmapTex, setLightmapTex] = useState<THREE.Texture | null>(cachedRoomLightmapTex)
 
   useEffect(() => {
-    if (cachedRoomAoTex) {
-      setTex(cachedRoomAoTex)
-      return
-    }
     let cancelled = false
-    aoLoader.load(
-      resolvePublicUrl('textures/room-ao.jpg'),
-      (loaded) => {
-        if (cancelled) {
-          loaded.dispose()
-          return
-        }
-        loaded.flipY = false
-        loaded.channel = 1
-        loaded.colorSpace = THREE.NoColorSpace
-        loaded.anisotropy = 4
-        loaded.needsUpdate = true
-        cachedRoomAoTex = loaded
-        setTex(loaded)
-      },
-      undefined,
-      () => {
-        // 若无预烘焙贴图则静默跳过，仍由实时 N8AO 渲染
-      }
-    )
+    if (!cachedRoomAoTex) {
+      aoLoader.load(
+        resolvePublicUrl('textures/room-ao.jpg'),
+        (loaded) => {
+          if (cancelled) {
+            loaded.dispose()
+            return
+          }
+          loaded.flipY = false
+          loaded.channel = 1
+          loaded.colorSpace = THREE.NoColorSpace
+          loaded.anisotropy = 4
+          loaded.needsUpdate = true
+          cachedRoomAoTex = loaded
+          setAoTex(loaded)
+        },
+        undefined,
+        () => {}
+      )
+    }
+    if (!cachedRoomLightmapTex) {
+      aoLoader.load(
+        resolvePublicUrl('textures/room-lightmap.jpg'),
+        (loaded) => {
+          if (cancelled) {
+            loaded.dispose()
+            return
+          }
+          loaded.flipY = false
+          loaded.channel = 1
+          loaded.colorSpace = THREE.SRGBColorSpace
+          loaded.anisotropy = 4
+          loaded.needsUpdate = true
+          cachedRoomLightmapTex = loaded
+          setLightmapTex(loaded)
+        },
+        undefined,
+        () => {}
+      )
+    }
     return () => {
       cancelled = true
     }
   }, [])
 
-  return tex
+  return { aoTex, lightmapTex }
+}
+
+function computeLightmapStrength(preset: LightingPresetId, sunBrightness: number): number {
+  const sun = Math.max(0, Math.min(1.6, sunBrightness))
+  if (preset === 'night') return 0.14
+  if (preset === 'warm') return 0.42 + 0.36 * sun
+  if (preset === 'studio') return 0.38 + 0.28 * sun
+  return 0.36 + 0.52 * sun
 }
 
 function matchDecorId(name: string): BuiltInDecorId | null {
   const lower = name.trim().toLowerCase()
-  if (lower === 'tvfeaturepanel' || lower === 'featurewallslats' || lower === 'accentleds') {
+  if (lower === 'tvfeaturepanel' || lower === 'tvfeatureslats' || lower === 'tvaccentleds') {
     return 'tvWall'
   }
-  if (lower === 'curtaindrapes' || lower === 'curtainsheer') return 'curtain'
-  if (lower === 'rugliving' || lower === 'rugmaster') return 'rug'
+  if (lower === 'masterheadboardslats' || lower === 'masterheadboardled') {
+    return 'masterHeadboard'
+  }
+  if (lower === 'curtainlivingdrapes' || lower === 'curtainlivingsheer') return 'curtainLiving'
+  if (lower === 'curtainmasterdrapes' || lower === 'curtainmastersheer') return 'curtainMaster'
+  if (lower === 'rugliving') return 'rugLiving'
+  if (lower === 'rugmaster') return 'rugMaster'
+  if (lower === 'wardrobemaster' || lower === 'wardrobemasterhandles') return 'wardrobeMaster'
+  if (lower === 'wardrobebed1' || lower === 'wardrobebed1handles') return 'wardrobeBed1'
+  if (lower === 'wardrobebed2' || lower === 'wardrobebed2handles') return 'wardrobeBed2'
   if (
-    lower === 'builtinwardrobes' ||
-    lower === 'wardrobehandles' ||
-    lower === 'kitchenbathcabinets' ||
-    lower === 'washerrings' ||
-    lower === 'washerglass'
+    lower === 'laundrycabinet' ||
+    lower === 'laundrywasherrings' ||
+    lower === 'laundrywasherglass'
   ) {
-    return 'wardrobe'
+    return 'laundryCabinet'
+  }
+  if (lower === 'entryshoecabinet' || lower === 'entrymat') return 'entryCabinet'
+  if (
+    lower === 'kitchencabinets' ||
+    lower === 'kitchencountertops' ||
+    lower === 'kitchenchrome' ||
+    lower === 'kitchenappliances' ||
+    lower === 'kitchenaccentleds'
+  ) {
+    return 'kitchenCabinets'
+  }
+  if (
+    lower === 'bathvanities' ||
+    lower === 'bathcountertops' ||
+    lower === 'bathceramics' ||
+    lower === 'bathchrome' ||
+    lower === 'bathmirrors' ||
+    lower === 'showerglass'
+  ) {
+    return 'bathFixtures'
   }
   if (
     lower === 'livingsideboard' ||
     lower === 'livingsideboardtop' ||
+    lower === 'livingsideboardcoffee' ||
     lower.startsWith('potted_plant_04') ||
     lower.startsWith('ceramic_vase') ||
     lower.includes('haworthia') ||
@@ -118,38 +224,65 @@ function matchDecorId(name: string): BuiltInDecorId | null {
   ) {
     return 'sideboard'
   }
-  if (lower === 'artcanvases' || lower === 'artframes') return 'artwork'
+  if (lower === 'balconytablestools' || lower === 'balconytablelegs') return 'balconySet'
+  if (lower === 'artlivingframe' || lower === 'artlivingcanvas') return 'artworkLiving'
+  if (lower === 'artfoyerframe' || lower === 'artfoyercanvas') return 'artworkFoyer'
+  if (
+    lower === 'doorleaves' ||
+    lower === 'doorframes' ||
+    lower === 'entrydoor' ||
+    lower === 'doorhardware'
+  ) {
+    return 'doors'
+  }
   return null
 }
 
 function applyDecorFinishOption(
+  node: THREE.Mesh,
   mat: THREE.MeshStandardMaterial,
   opt: DecorFinishOption,
   selectedHighlight: boolean
 ): void {
+  let targetMat: THREE.MeshStandardMaterial = mat
+  if (opt.isFabric) {
+    const phys = upgradeToPhysicalFabricMaterial(mat, 0.78)
+    if (phys !== mat) {
+      node.material = phys
+      targetMat = phys
+    }
+  }
   if (opt.pbrDir) {
     const pbr = getDecorPbrSet(opt.pbrDir, opt.repeat ?? [2, 2])
-    mat.map = opt.normalOnly ? null : pbr.map
-    mat.normalMap = pbr.normalMap
-    mat.normalScale.set(opt.normalOnly ? 0.55 : 0.45, opt.normalOnly ? 0.55 : 0.45)
-    mat.roughnessMap = pbr.roughnessMap
-    mat.roughness = opt.normalOnly ? opt.roughness : 1.0
+    targetMat.map = opt.normalOnly ? null : pbr.map
+    targetMat.normalMap = pbr.normalMap
+    const ns = opt.isFabric ? 0.78 : opt.normalOnly ? 0.12 : 0.48
+    targetMat.normalScale.set(ns, ns)
+    targetMat.roughnessMap = opt.normalOnly && !opt.isFabric ? null : pbr.roughnessMap
+    targetMat.roughness = opt.isFabric ? 0.96 : opt.normalOnly ? opt.roughness : 1.0
   } else {
-    mat.map = null
-    mat.normalMap = null
-    mat.roughnessMap = null
-    mat.roughness = opt.roughness
+    targetMat.map = null
+    targetMat.normalMap = null
+    targetMat.roughnessMap = null
+    targetMat.roughness = opt.roughness
   }
-  mat.color.set(opt.color)
-  mat.metalness = opt.metalness
+  targetMat.color.set(opt.color)
+  targetMat.metalness = opt.metalness
+  targetMat.envMapIntensity = opt.isFabric ? 0.34 : 0.5
+  if (targetMat instanceof THREE.MeshPhysicalMaterial && opt.isFabric) {
+    targetMat.sheen = 0.78
+    targetMat.sheenRoughness = 0.88
+    targetMat.specularIntensity = 0.14
+    targetMat.sheenColor.copy(targetMat.color).lerp(new THREE.Color('#fffaf2'), 0.45)
+  }
   if (selectedHighlight) {
-    mat.emissive.set('#b55635')
-    mat.emissiveIntensity = 0.045
+    targetMat.emissive.set('#b55635')
+    targetMat.emissiveIntensity = 0.045
   } else {
-    mat.emissive.set('#000000')
-    mat.emissiveIntensity = 0
+    targetMat.emissive.set('#000000')
+    targetMat.emissiveIntensity = 0
   }
-  mat.needsUpdate = true
+  targetMat.needsUpdate = true
 }
 
 function useUploadedTexture(objectUrl: string | undefined): THREE.Texture | null {
@@ -187,22 +320,42 @@ function useUploadedTexture(objectUrl: string | undefined): THREE.Texture | null
   return tex
 }
 
-function matchSurfaceName(name: string): SurfaceId | null {
+const ROOM_FLOOR_SURFACE_MAP: Record<string, { surface: SurfaceId; roomId: string }> = {
+  floor_living: { surface: 'floor', roomId: 'living' },
+  floor_dining: { surface: 'floor', roomId: 'dining' },
+  floor_foyer: { surface: 'floor', roomId: 'foyer' },
+  floor_bed1: { surface: 'bedroomFloor', roomId: 'bed1' },
+  floor_bed2: { surface: 'bedroomFloor', roomId: 'bed2' },
+  floor_master: { surface: 'bedroomFloor', roomId: 'master' },
+  floor_kitchen: { surface: 'wetFloor', roomId: 'kitchen' },
+  floor_guestbath: { surface: 'wetFloor', roomId: 'guestBath' },
+  floor_masterbath: { surface: 'wetFloor', roomId: 'masterBath' },
+  floor_balcony: { surface: 'wetFloor', roomId: 'balcony' },
+}
+
+function matchSurfaceAndRoom(name: string): { surface: SurfaceId; roomId?: string } | null {
   const lower = name.trim().toLowerCase()
-  if (lower === 'wall' || lower.startsWith('wall_') || lower.startsWith('wall-')) return 'wall'
+  if (ROOM_FLOOR_SURFACE_MAP[lower]) {
+    return ROOM_FLOOR_SURFACE_MAP[lower]
+  }
+  if (lower === 'wall' || lower.startsWith('wall_') || lower.startsWith('wall-')) {
+    return { surface: 'wall' }
+  }
   if (
     lower === 'bedroomfloor' ||
     lower.startsWith('bedroomfloor_') ||
     lower.startsWith('bedroom_floor')
   ) {
-    return 'bedroomFloor'
+    return { surface: 'bedroomFloor' }
   }
   if (lower === 'wetfloor' || lower.startsWith('wetfloor_') || lower.startsWith('wet_floor')) {
-    return 'wetFloor'
+    return { surface: 'wetFloor' }
   }
-  if (lower === 'floor' || lower.startsWith('floor_') || lower.startsWith('floor-')) return 'floor'
+  if (lower === 'floor' || lower.startsWith('floor_') || lower.startsWith('floor-')) {
+    return { surface: 'floor' }
+  }
   if (lower === 'ceiling' || lower.startsWith('ceiling_') || lower.startsWith('ceiling-')) {
-    return 'ceiling'
+    return { surface: 'ceiling' }
   }
   return null
 }
@@ -732,15 +885,22 @@ export function Room() {
   const viewMode = useDecorStore((s) => s.viewMode)
   const vrClickMode = useDecorStore((s) => s.vrClickMode)
   const teleportVrToWorld = useDecorStore((s) => s.teleportVrToWorld)
+  const lightingPreset = useDecorStore((s) => s.lightingPreset)
   const customLighting = useDecorStore((s) => s.customLighting)
   const decorFinish = useDecorStore((s) => s.decorFinish)
+  const decorFinishOverrides = useDecorStore((s) => s.decorFinishOverrides)
+  const roomFloorOverrides = useDecorStore((s) => s.roomFloorOverrides)
   const hiddenDecor = useDecorStore((s) => s.hiddenDecor)
   const roomOverrides = useDecorStore((s) => s.roomOverrides)
   const tvWallUploadId = useDecorStore((s) => s.decorUpload.tvWall)
-  const artworkUploadId = useDecorStore((s) => s.decorUpload.artwork)
+  const artLivingUploadId = useDecorStore((s) => s.decorUpload.artworkLiving)
+  const artFoyerUploadId = useDecorStore((s) => s.decorUpload.artworkFoyer)
   const tvWallUpload = useDecorStore((s) => (tvWallUploadId ? s.uploads[tvWallUploadId] : undefined))
-  const artworkUpload = useDecorStore((s) =>
-    artworkUploadId ? s.uploads[artworkUploadId] : undefined
+  const artLivingUpload = useDecorStore((s) =>
+    artLivingUploadId ? s.uploads[artLivingUploadId] : undefined
+  )
+  const artFoyerUpload = useDecorStore((s) =>
+    artFoyerUploadId ? s.uploads[artFoyerUploadId] : undefined
   )
   const showRoomLabels = useDecorStore((s) => s.showRoomLabels)
   const roomCustomGlb = useDecorStore((s) => s.roomCustomGlb)
@@ -758,7 +918,8 @@ export function Room() {
   const effectiveWallMode: WallDisplayMode = viewMode === 'vr' ? 'full' : wallMode
 
   const tvWallUploadTex = useUploadedTexture(tvWallUpload?.objectUrl)
-  const artworkUploadTex = useUploadedTexture(artworkUpload?.objectUrl)
+  const artLivingUploadTex = useUploadedTexture(artLivingUpload?.objectUrl)
+  const artFoyerUploadTex = useUploadedTexture(artFoyerUpload?.objectUrl)
 
   const wallMaterial = useSurfaceMaterial('wall', selectedSurface === 'wall')
   const floorMaterial = useSurfaceMaterial('floor', selectedSurface === 'floor')
@@ -769,7 +930,7 @@ export function Room() {
   const wetFloorMaterial = useSurfaceMaterial('wetFloor', selectedSurface === 'wetFloor')
   const ceilingMaterial = useSurfaceMaterial('ceiling', selectedSurface === 'ceiling')
 
-  const roomAoTex = useRoomCyclesAoTexture()
+  const { aoTex: roomAoTex, lightmapTex: roomLightmapTex } = useRoomCyclesMaps()
   const vrMarkerRef = useRef<THREE.Group>(null)
   const [vrMarkerVisible, setVrMarkerVisible] = useState(false)
 
@@ -787,11 +948,12 @@ export function Room() {
     cloned.traverse((node) => {
       if (node instanceof THREE.Mesh) {
         meshNames.push(node.name || '(未命名网格)')
-        const surface = matchSurfaceName(node.name)
+        const surfaceHit = matchSurfaceAndRoom(node.name)
         const decorId = matchDecorId(node.name)
-        if (surface) {
-          node.userData.surfaceId = surface
-          matched.add(surface)
+        if (surfaceHit) {
+          node.userData.surfaceId = surfaceHit.surface
+          if (surfaceHit.roomId) node.userData.roomId = surfaceHit.roomId
+          matched.add(surfaceHit.surface)
         } else {
           if (decorId) {
             node.userData.decorId = decorId
@@ -799,16 +961,18 @@ export function Room() {
           const lower = node.name.trim().toLowerCase()
           if (lower === 'tvfeaturepanel') {
             ensureNormalizedPanelUv(node.geometry)
-          } else if (lower === 'artcanvases') {
+          } else if (lower === 'artlivingcanvas' || lower === 'artfoyercanvas') {
             ensurePerIslandArtUv(node.geometry)
           } else if (
-            lower === 'featurewallslats' ||
-            lower === 'curtaindrapes' ||
-            lower === 'rugliving' ||
-            lower === 'rugmaster' ||
-            lower === 'builtinwardrobes' ||
-            lower === 'kitchenbathcabinets' ||
-            lower === 'livingsideboard'
+            lower.includes('slats') ||
+            lower.includes('drapes') ||
+            lower.startsWith('rug') ||
+            lower.startsWith('wardrobe') ||
+            lower.includes('cabinet') ||
+            lower.includes('vanit') ||
+            lower.includes('sideboard') ||
+            lower.includes('balconytable') ||
+            lower.startsWith('door')
           ) {
             ensureWorldBoxUv(node.geometry, lower.startsWith('rug') ? 1.4 : 1.8)
           }
@@ -875,7 +1039,7 @@ export function Room() {
     }
   }, [viewMode, vrClickMode])
 
-  // 将 Blender Cycles 烘焙的 2K 光追 AO 贴图无缝叠加至所有 5 个可替换表面（换任何瓷砖/木地板/墙漆均自动保留光追立体阴影）
+  // 将 Blender Cycles 烘焙的 2K AO + 1.5K 真实日光多反弹 GI 光照图绑定至全屋墙/顶及 10 间房独立地板
   useEffect(() => {
     if (!glbRoom) return
     const materialMap: Record<SurfaceId, THREE.MeshStandardMaterial> = {
@@ -885,22 +1049,44 @@ export function Room() {
       wetFloor: wetFloorMaterial,
       ceiling: ceilingMaterial,
     }
-    const useBakedAo = Boolean(roomAoTex) && !roomCustomGlb
+    const useBakedMaps = !roomCustomGlb
+    const lmIntensity = computeLightmapStrength(lightingPreset, customLighting.sunBrightness)
 
     glbRoom.traverse((node) => {
       if (node instanceof THREE.Mesh) {
         const surface = node.userData.surfaceId as SurfaceId | undefined
+        const roomId = node.userData.roomId as string | undefined
         if (surface) {
-          const mat = materialMap[surface]
+          const overrideMatId = roomId ? roomFloorOverrides[roomId] : undefined
+          const overrideMat = overrideMatId ? getOrCreateOverrideFloorMaterial(overrideMatId) : null
+          const mat = overrideMat ?? materialMap[surface]
           const hasUv1 = Boolean(node.geometry?.getAttribute('uv1'))
-          const allowSurfaceAo =
-            useBakedAo &&
+          const allowSurfaceBaked =
+            useBakedMaps &&
             hasUv1 &&
             (effectiveWallMode === 'full' || FLOOR_SURFACES.has(surface))
-          if (mat.aoMap !== (allowSurfaceAo ? roomAoTex : null)) {
-            mat.aoMap = allowSurfaceAo ? roomAoTex : null
-            mat.aoMapIntensity = FLOOR_SURFACES.has(surface) ? 0.84 : 0.98
+
+          const nextAo = allowSurfaceBaked && roomAoTex ? roomAoTex : null
+          const nextLm = allowSurfaceBaked && roomLightmapTex ? roomLightmapTex : null
+          const nextAoInt = FLOOR_SURFACES.has(surface) ? 0.88 : 1.0
+          const nextLmInt = nextLm ? (surface === 'ceiling' ? lmIntensity * 0.85 : lmIntensity) : 0
+
+          if (
+            mat.aoMap !== nextAo ||
+            mat.lightMap !== nextLm ||
+            Math.abs(mat.lightMapIntensity - nextLmInt) > 0.01
+          ) {
+            mat.aoMap = nextAo
+            mat.aoMapIntensity = nextAoInt
+            mat.lightMap = nextLm
+            mat.lightMapIntensity = nextLmInt
+            mat.envMapIntensity = FLOOR_SURFACES.has(surface) ? 0.58 : 0.42
             mat.needsUpdate = true
+          }
+          if (overrideMat) {
+            const isRoomSel = selectedRoomId === roomId
+            overrideMat.emissive.set(isRoomSel ? '#b55635' : '#000000')
+            overrideMat.emissiveIntensity = isRoomSel ? 0.055 : 0
           }
           node.material = mat
           node.receiveShadow = true
@@ -911,16 +1097,21 @@ export function Room() {
   }, [
     bedroomFloorMaterial,
     ceilingMaterial,
+    customLighting.sunBrightness,
     effectiveWallMode,
     floorMaterial,
     glbRoom,
+    lightingPreset,
     roomAoTex,
     roomCustomGlb,
+    roomFloorOverrides,
+    roomLightmapTex,
+    selectedRoomId,
     wallMaterial,
     wetFloorMaterial,
   ])
 
-  // 实时同步隐藏灯槽 LED 与背景墙洗墙灯带的开关、色温与亮度
+  // 实时同步隐藏灯槽 LED、电视墙灯带、主卧床头灯带与厨房操作台灯带
   useEffect(() => {
     if (!glbRoom) return
     const hex = kelvinToHex(customLighting.kelvin)
@@ -928,15 +1119,29 @@ export function Room() {
     glbRoom.traverse((node) => {
       if (!(node instanceof THREE.Mesh)) return
       const lower = node.name.trim().toLowerCase()
-      if (lower !== 'coveled' && lower !== 'accentleds') return
-      const isAccent = lower === 'accentleds'
-      const on = isAccent
-        ? customLighting.coveLedOn && decorFinish.tvWallLedOn && !hiddenDecor.tvWall
-        : customLighting.coveLedOn
-      if (isAccent) {
-        node.visible = !hiddenDecor.tvWall
+      if (
+        lower !== 'coveled' &&
+        lower !== 'coveleds' &&
+        lower !== 'tvaccentleds' &&
+        lower !== 'masterheadboardled' &&
+        lower !== 'kitchenaccentleds'
+      ) {
+        return
       }
-      const intensity = on ? Math.max(0.45, 2.45 * customLighting.interiorBrightness) : 0
+      const isTvLed = lower === 'tvaccentleds'
+      const isMasterLed = lower === 'masterheadboardled'
+      const isKitLed = lower === 'kitchenaccentleds'
+      const hidden =
+        (isTvLed && Boolean(hiddenDecor.tvWall)) ||
+        (isMasterLed && Boolean(hiddenDecor.masterHeadboard)) ||
+        (isKitLed && Boolean(hiddenDecor.kitchenCabinets))
+      node.visible = !hidden
+
+      const on =
+        !hidden &&
+        customLighting.coveLedOn &&
+        (!isTvLed || decorFinish.tvWallLedOn)
+      const intensity = on ? Math.max(0.45, 2.2 * customLighting.interiorBrightness) : 0
       const mats = Array.isArray(node.material) ? node.material : [node.material]
       for (const m of mats) {
         if (!(m instanceof THREE.MeshStandardMaterial)) continue
@@ -953,26 +1158,22 @@ export function Room() {
     customLighting.kelvin,
     decorFinish.tvWallLedOn,
     glbRoom,
+    hiddenDecor.kitchenCabinets,
+    hiddenDecor.masterHeadboard,
     hiddenDecor.tvWall,
   ])
 
-  // 实时应用电视墙、格栅、窗帘、地毯、衣柜、水吧柜、装饰画等全屋软硬装材质、删除隐藏与选中高亮
+  // 实时应用 18 组独立内置软硬装构件的专属材质（支持单件独立换材、隐藏与选中高亮）
   useEffect(() => {
     if (!glbRoom) return
     const tvPanelOpt = findOptionOrFirst(TV_WALL_PANEL_OPTIONS, decorFinish.tvWallPanel)
     const tvSlatOpt = findOptionOrFirst(TV_WALL_SLAT_OPTIONS, decorFinish.tvWallSlats)
-    const curtainOpt = findOptionOrFirst(CURTAIN_OPTIONS, decorFinish.curtainStyle)
-    const rugOpt = findOptionOrFirst(RUG_OPTIONS, decorFinish.rugStyle)
-    const wardrobeOpt = findOptionOrFirst(WARDROBE_OPTIONS, decorFinish.wardrobeStyle)
-    const sideboardOpt = findOptionOrFirst(SIDEBOARD_OPTIONS, decorFinish.sideboardStyle)
-    const builtInArtTex = getBuiltInArtworkTexture(decorFinish.artworkStyle)
 
     glbRoom.traverse((node) => {
       if (!(node instanceof THREE.Mesh)) return
       const lower = node.name.trim().toLowerCase()
       const decorId = node.userData.decorId as BuiltInDecorId | undefined
 
-      // 全元素支持独立删除隐藏
       if (decorId) {
         if (hiddenDecor[decorId]) {
           node.visible = false
@@ -984,52 +1185,89 @@ export function Room() {
       const mat = Array.isArray(node.material) ? node.material[0] : node.material
       if (!(mat instanceof THREE.MeshStandardMaterial)) return
 
+      const isSel = Boolean(decorId && selectedDecorId === decorId)
+      const overrideOptId = decorId ? decorFinishOverrides[decorId] : undefined
+
       if (lower === 'tvfeaturepanel') {
         if (tvWallUploadTex) {
           mat.map = tvWallUploadTex
           mat.normalMap = null
           mat.roughnessMap = null
           mat.color.set('#ffffff')
-          mat.roughness = 0.42
+          mat.roughness = 0.52
           mat.metalness = 0.02
-          mat.emissive.set(selectedDecorId === 'tvWall' ? '#b55635' : '#000000')
-          mat.emissiveIntensity = selectedDecorId === 'tvWall' ? 0.045 : 0
+          mat.emissive.set(isSel ? '#b55635' : '#000000')
+          mat.emissiveIntensity = isSel ? 0.045 : 0
           mat.needsUpdate = true
         } else {
-          applyDecorFinishOption(mat, tvPanelOpt, selectedDecorId === 'tvWall')
+          applyDecorFinishOption(node, mat, tvPanelOpt, isSel)
         }
-      } else if (lower === 'featurewallslats') {
+      } else if (lower === 'tvfeatureslats') {
         node.visible = !tvSlatOpt.hidden
         if (!tvSlatOpt.hidden) {
-          applyDecorFinishOption(mat, tvSlatOpt, selectedDecorId === 'tvWall')
+          applyDecorFinishOption(node, mat, tvSlatOpt, isSel)
         }
-      } else if (lower === 'curtaindrapes') {
-        node.visible = !curtainOpt.hidden
-        if (!curtainOpt.hidden) {
-          applyDecorFinishOption(mat, curtainOpt, selectedDecorId === 'curtain')
+      } else if (lower === 'masterheadboardslats') {
+        const opt = findOptionOrFirst(TV_WALL_SLAT_OPTIONS, overrideOptId ?? decorFinish.tvWallSlats)
+        node.visible = !opt.hidden
+        if (!opt.hidden) {
+          applyDecorFinishOption(node, mat, opt, isSel)
+        }
+      } else if (lower === 'curtainlivingdrapes' || lower === 'curtainmasterdrapes') {
+        const opt = findOptionOrFirst(CURTAIN_OPTIONS, overrideOptId ?? decorFinish.curtainStyle)
+        node.visible = !opt.hidden
+        if (!opt.hidden) {
+          applyDecorFinishOption(node, mat, opt, isSel)
         }
       } else if (lower === 'rugliving' || lower === 'rugmaster') {
-        node.visible = !rugOpt.hidden
-        if (!rugOpt.hidden) {
-          applyDecorFinishOption(mat, rugOpt, selectedDecorId === 'rug')
+        const opt = findOptionOrFirst(RUG_OPTIONS, overrideOptId ?? decorFinish.rugStyle)
+        node.visible = !opt.hidden
+        if (!opt.hidden) {
+          applyDecorFinishOption(node, mat, opt, isSel)
         }
-      } else if (lower === 'builtinwardrobes' || lower === 'kitchenbathcabinets') {
-        applyDecorFinishOption(mat, wardrobeOpt, selectedDecorId === 'wardrobe')
-      } else if (lower === 'livingsideboard') {
-        applyDecorFinishOption(mat, sideboardOpt, selectedDecorId === 'sideboard')
-      } else if (lower === 'artcanvases') {
-        mat.map = artworkUploadTex ?? builtInArtTex
+      } else if (
+        lower === 'wardrobemaster' ||
+        lower === 'wardrobebed1' ||
+        lower === 'wardrobebed2' ||
+        lower === 'laundrycabinet' ||
+        lower === 'entryshoecabinet' ||
+        lower === 'kitchencabinets' ||
+        lower === 'bathvanities'
+      ) {
+        const opt = findOptionOrFirst(WARDROBE_OPTIONS, overrideOptId ?? decorFinish.wardrobeStyle)
+        applyDecorFinishOption(node, mat, opt, isSel)
+      } else if (lower === 'livingsideboard' || lower === 'balconytablestools') {
+        const opt = findOptionOrFirst(SIDEBOARD_OPTIONS, overrideOptId ?? decorFinish.sideboardStyle)
+        applyDecorFinishOption(node, mat, opt, isSel)
+      } else if (lower === 'doorleaves' || lower === 'doorframes') {
+        const opt = findOptionOrFirst(DOOR_OPTIONS, overrideOptId ?? decorFinish.doorStyle)
+        applyDecorFinishOption(node, mat, opt, isSel)
+      } else if (lower === 'artlivingcanvas' || lower === 'artfoyercanvas') {
+        const isLivingArt = lower === 'artlivingcanvas'
+        const uploadTex = isLivingArt ? artLivingUploadTex : artFoyerUploadTex
+        const artTex = uploadTex ?? getBuiltInArtworkTexture(overrideOptId ?? decorFinish.artworkStyle)
+        mat.map = artTex
         mat.normalMap = null
         mat.roughnessMap = null
         mat.color.set('#ffffff')
-        mat.roughness = 0.68
+        mat.roughness = 0.88
         mat.metalness = 0.0
-        mat.emissive.set(selectedDecorId === 'artwork' ? '#b55635' : '#000000')
-        mat.emissiveIntensity = selectedDecorId === 'artwork' ? 0.045 : 0
+        mat.envMapIntensity = 0.35
+        mat.emissive.set(isSel ? '#b55635' : '#000000')
+        mat.emissiveIntensity = isSel ? 0.045 : 0
         mat.needsUpdate = true
       }
     })
-  }, [artworkUploadTex, decorFinish, glbRoom, hiddenDecor, selectedDecorId, tvWallUploadTex])
+  }, [
+    artFoyerUploadTex,
+    artLivingUploadTex,
+    decorFinish,
+    decorFinishOverrides,
+    glbRoom,
+    hiddenDecor,
+    selectedDecorId,
+    tvWallUploadTex,
+  ])
 
   const wallHeight =
     effectiveWallMode === 'cutaway'
