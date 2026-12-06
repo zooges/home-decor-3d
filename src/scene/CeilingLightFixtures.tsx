@@ -1,8 +1,10 @@
+import type { ThreeEvent } from '@react-three/fiber'
 import { useMemo } from 'react'
 import * as THREE from 'three'
 import { toWorldX, toWorldZ } from '../catalog/floorPlan'
 import { useDecorStore } from '../store/useDecorStore'
 import { kelvinToHex } from '../utils/colorTemp'
+import { popPointerCursor, pushPointerCursor } from './cursorManager'
 
 const CEILING_Y = 2.8
 
@@ -388,6 +390,7 @@ export function CeilingLightFixtures() {
   const wallMode = useDecorStore((s) => s.wallMode)
   const viewMode = useDecorStore((s) => s.viewMode)
   const customLighting = useDecorStore((s) => s.customLighting)
+  const selectDecor = useDecorStore((s) => s.selectDecor)
 
   const materials = useFixtureMaterials(
     customLighting.kelvin,
@@ -399,36 +402,52 @@ export function CeilingLightFixtures() {
     return null
   }
 
-  switch (customLighting.ceilingStyle) {
-    case 'ring-halo':
-      return (
+  const handleClick = (e: ThreeEvent<MouseEvent>) => {
+    if (e.delta > 5) return
+    e.stopPropagation()
+    selectDecor('chandelier')
+  }
+
+  const handlePointerOver = (e: ThreeEvent<PointerEvent>) => {
+    e.stopPropagation()
+    pushPointerCursor()
+  }
+
+  const handlePointerOut = (e: ThreeEvent<PointerEvent>) => {
+    e.stopPropagation()
+    popPointerCursor()
+  }
+
+  return (
+    <group
+      name="ClickableCeilingFixtures"
+      onClick={handleClick}
+      onPointerOver={handlePointerOver}
+      onPointerOut={handlePointerOut}
+    >
+      {customLighting.ceilingStyle === 'ring-halo' ? (
         <RingHaloFixtures
           brass={materials.brass}
           matteBlack={materials.matteBlack}
           diffuser={materials.diffuser}
         />
-      )
-    case 'molecular-globe':
-      return (
+      ) : customLighting.ceilingStyle === 'molecular-globe' ? (
         <MolecularGlobeFixtures
           brass={materials.brass}
           milkGlass={materials.milkGlass}
         />
-      )
-    case 'track-minimal':
-      return (
+      ) : customLighting.ceilingStyle === 'track-minimal' ? (
         <TrackMinimalFixtures
           matteBlack={materials.matteBlack}
           diffuser={materials.diffuser}
         />
-      )
-    default:
-      return (
+      ) : (
         <LinearBrassFixtures
           brass={materials.brass}
           matteBlack={materials.matteBlack}
           diffuser={materials.diffuser}
         />
-      )
-  }
+      )}
+    </group>
+  )
 }

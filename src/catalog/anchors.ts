@@ -83,6 +83,24 @@ export const ANCHORS: Anchor[] = [
     rotationY: -Math.PI / 2,
     footprintRadius: 1.15,
   },
+  {
+    id: 'plantBalcony',
+    label: '阳台大型绿植',
+    roomName: '阳台',
+    category: 'plant',
+    position: [toWorldX(5.82), 0, toWorldZ(10.68)],
+    rotationY: 0.35,
+    footprintRadius: 0.44,
+  },
+  {
+    id: 'plantLiving',
+    label: '客厅盆栽绿植',
+    roomName: '客厅',
+    category: 'plant',
+    position: [toWorldX(6.18), 0, toWorldZ(6.56)],
+    rotationY: -0.4,
+    footprintRadius: 0.4,
+  },
 ]
 
 export function getAnchorById(anchorId: string): Anchor | undefined {

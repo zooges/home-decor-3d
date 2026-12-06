@@ -12,12 +12,12 @@ export function HintBar() {
   return (
     <div className="hint-bar" aria-label="操作提示">
       <span className="hint-chip">
-        <span className="hint-chip__key">拖拽画面</span>
-        <span>旋转视角</span>
+        <span className="hint-chip__key">点击任意房间/电视墙/软装</span>
+        <span>查看实测参数并换材</span>
       </span>
       <span className="hint-chip">
-        <span className="hint-chip__key">点击家具</span>
-        <span>直接拖动移位与旋转</span>
+        <span className="hint-chip__key">点击家具/盆栽</span>
+        <span>直接按住拖动与旋转</span>
       </span>
       <span className="hint-chip">
         <span className="hint-chip__key">VR 漫游</span>

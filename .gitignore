@@ -4,3 +4,6 @@ dist
 *.local
 __pycache__/
 *.pyc
+blender/polyhaven_models/
+blender/*.blend1
+

@@ -2,7 +2,27 @@ export type SurfaceId = 'wall' | 'floor' | 'bedroomFloor' | 'wetFloor' | 'ceilin
 
 export type MaterialGroup = 'wall' | 'floor' | 'ceiling'
 
-export type FurnitureCategory = 'sofa' | 'table' | 'chair' | 'lamp' | 'cabinet' | 'bed'
+export type FurnitureCategory = 'sofa' | 'table' | 'chair' | 'lamp' | 'cabinet' | 'bed' | 'plant'
+
+export type BuiltInDecorId =
+  | 'tvWall'
+  | 'curtain'
+  | 'rug'
+  | 'wardrobe'
+  | 'sideboard'
+  | 'artwork'
+  | 'chandelier'
+
+export interface DecorFinishState {
+  tvWallPanel: string
+  tvWallSlats: string
+  tvWallLedOn: boolean
+  curtainStyle: string
+  rugStyle: string
+  wardrobeStyle: string
+  sideboardStyle: string
+  artworkStyle: string
+}
 
 export type CameraPresetId = 'living' | 'overview' | 'master' | 'bedrooms' | 'top'
 
@@ -78,6 +98,8 @@ export interface MaterialAsset {
   mapUrl?: string
   normalUrl?: string
   roughnessUrl?: string
+  tintColor?: string
+  normalScale?: number
   roughness: number
   metalness: number
   bumpScale: number
@@ -94,6 +116,8 @@ export interface FurnitureAsset {
   secondaryColor: string
   replaceableMaterials: string[]
   dimensions: string
+  /** 基准长 × 宽 × 高（厘米），用于按缩放比例动态计算实时参数 */
+  baseDimensionsCm?: [number, number, number]
 }
 
 export interface UploadedImage {
@@ -131,8 +155,10 @@ export interface FurnitureTextureReport {
 }
 
 export type Selection =
-  | { kind: 'surface'; id: SurfaceId }
+  | { kind: 'surface'; id: SurfaceId; roomId?: string }
   | { kind: 'furniture'; anchorId: string }
+  | { kind: 'decor'; id: BuiltInDecorId; roomId?: string }
+  | { kind: 'room'; roomId: string }
   | null
 
 export interface ToastNotice {

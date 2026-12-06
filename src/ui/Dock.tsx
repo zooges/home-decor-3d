@@ -1,6 +1,7 @@
 import { type ChangeEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { ANCHORS, getAnchorById } from '../catalog/anchors'
-import { APARTMENT_DIMENSIONS } from '../catalog/floorPlan'
+import { BUILTIN_DECOR_IDS, BUILTIN_DECOR_SPECS } from '../catalog/decorElements'
+import { APARTMENT_DIMENSIONS, ROOM_SPECS } from '../catalog/floorPlan'
 import {
   CATEGORY_LABELS,
   getFurnitureByCategory,
@@ -13,6 +14,7 @@ import {
   SURFACE_LABELS,
 } from '../catalog/materials'
 import { getMaterialSwatchPreview } from '../scene/proceduralTextures'
+import { resolvePublicUrl } from '../scene/useOptionalGltf'
 import { getDefaultFurnitureTransform, useDecorStore } from '../store/useDecorStore'
 import type {
   CeilingLightStyle,
@@ -33,6 +35,7 @@ import {
   SwatchIcon,
   UploadIcon,
 } from './Icons'
+import { SpecCard } from './SpecCard'
 import { Uploader } from './Uploader'
 
 const MAX_GLB_BYTES = 60 * 1024 * 1024
@@ -68,8 +71,10 @@ function normalizeDegrees(radians: number): number {
 }
 
 function MaterialsTabPanel({ surface, onChangeSurface }: { surface: SurfaceId; onChangeSurface: (s: SurfaceId) => void }) {
+  const selected = useDecorStore((s) => s.selected)
   const activeMaterialId = useDecorStore((s) => s.surfaceMaterial[surface])
   const surfaceUploadMap = useDecorStore((s) => s.surfaceUpload)
+  const decorUploadMap = useDecorStore((s) => s.decorUpload)
   const uploadId = surfaceUploadMap[surface]
   const upload = useDecorStore((s) => (uploadId ? s.uploads[uploadId] : undefined))
   const repeat = useDecorStore((s) =>
@@ -79,6 +84,8 @@ function MaterialsTabPanel({ surface, onChangeSurface }: { surface: SurfaceId; o
   const setSurfaceRepeat = useDecorStore((s) => s.setSurfaceRepeat)
   const clearSurfaceUpload = useDecorStore((s) => s.clearSurfaceUpload)
   const selectSurface = useDecorStore((s) => s.selectSurface)
+  const selectDecor = useDecorStore((s) => s.selectDecor)
+  const selectRoom = useDecorStore((s) => s.selectRoom)
 
   const materials = useMemo(() => getMaterialsBySurface(surface), [surface])
   const activeAsset = getMaterialOrFallback(activeMaterialId, surface)
@@ -93,9 +100,72 @@ function MaterialsTabPanel({ surface, onChangeSurface }: { surface: SurfaceId; o
 
   return (
     <div className="dock__section">
+      <div className="section-head">
+        <h2 className="section-head__title">软硬装细节元素</h2>
+        <span className="section-head__meta">全屋元素皆可点选编辑</span>
+      </div>
+
+      <div className="dock__selector-row" role="group" aria-label="选择可编辑软硬装">
+        {BUILTIN_DECOR_IDS.map((id) => {
+          const spec = BUILTIN_DECOR_SPECS[id]
+          const active = selected?.kind === 'decor' && selected.id === id
+          const hasUpload =
+            (id === 'tvWall' && Boolean(decorUploadMap.tvWall)) ||
+            (id === 'artwork' && Boolean(decorUploadMap.artwork))
+          return (
+            <button
+              key={id}
+              type="button"
+              className={`selector-chip ${active ? 'is-active' : ''}`}
+              aria-pressed={active}
+              onClick={() => selectDecor(id)}
+            >
+              <span>{spec.shortName}</span>
+              {hasUpload && <span className="selector-chip__badge">图</span>}
+            </button>
+          )
+        })}
+      </div>
+
+      <details className="pro-disclosure">
+        <summary className="pro-disclosure__summary">
+          <span>全屋 10 间房实测参数直达</span>
+          <span className="pro-disclosure__meta">套内 101.2㎡</span>
+        </summary>
+        <div className="pro-disclosure__body">
+          <div className="room-chip-grid" role="group" aria-label="查看任意房间实测参数">
+            {ROOM_SPECS.map((room) => {
+              const active =
+                (selected?.kind === 'surface' && selected.roomId === room.id) ||
+                (selected?.kind === 'room' && selected.roomId === room.id)
+              return (
+                <button
+                  key={room.id}
+                  type="button"
+                  className={`room-chip ${active ? 'is-active' : ''}`}
+                  aria-pressed={active}
+                  onClick={() => {
+                    onChangeSurface(room.surface)
+                    selectRoom(room.id)
+                  }}
+                >
+                  <span className="room-chip__name">{room.name}</span>
+                  <span className="room-chip__area">{room.areaSqm.toFixed(1)}㎡</span>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      </details>
+
+      <div className="section-head">
+        <h2 className="section-head__title">墙地顶大面材质</h2>
+        <span className="section-head__meta">1K 实拍 PBR</span>
+      </div>
+
       <div className="dock__selector-row" role="group" aria-label="选择房间表面">
         {SURFACE_IDS.map((id) => {
-          const active = surface === id
+          const active = selected?.kind !== 'decor' && surface === id
           const hasUpload = Boolean(surfaceUploadMap[id])
           return (
             <button
@@ -150,7 +220,9 @@ function MaterialsTabPanel({ surface, onChangeSurface }: { surface: SurfaceId; o
       <div className="swatch-grid">
         {materials.map((item) => {
           const isSelected = !upload && activeMaterialId === item.id
-          const preview = getMaterialSwatchPreview(item)
+          const preview = item.mapUrl
+            ? resolvePublicUrl(item.mapUrl)
+            : getMaterialSwatchPreview(item)
           return (
             <button
               key={item.id}
@@ -160,7 +232,16 @@ function MaterialsTabPanel({ surface, onChangeSurface }: { surface: SurfaceId; o
               onClick={() => setSurfaceMaterial(surface, item.id)}
             >
               <div className="swatch-card__thumb-wrap">
-                <img src={preview} alt={item.name} className="swatch-card__thumb" />
+                <img
+                  src={preview}
+                  alt={item.name}
+                  className="swatch-card__thumb"
+                  style={
+                    item.mapUrl && item.tintColor && item.tintColor !== '#ffffff'
+                      ? { backgroundColor: item.tintColor, mixBlendMode: 'multiply' }
+                      : undefined
+                  }
+                />
                 {isSelected && (
                   <span className="swatch-card__check">
                     <CheckIcon />
@@ -913,6 +994,7 @@ export function Dock({ open }: { open: boolean }) {
       </div>
 
       <div ref={bodyRef} className="dock__body">
+        <SpecCard />
         {activeTab === 'materials' && (
           <MaterialsTabPanel
             surface={activeSurface}

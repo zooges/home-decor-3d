@@ -1,7 +1,8 @@
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
 import { ANCHORS, getAnchorById } from '../catalog/anchors'
-import { APARTMENT_DIMENSIONS, toWorldX, toWorldZ } from '../catalog/floorPlan'
+import { DEFAULT_DECOR_FINISH } from '../catalog/decorElements'
+import { APARTMENT_DIMENSIONS, getRoomById, toWorldX, toWorldZ } from '../catalog/floorPlan'
 import { DEFAULT_FURNITURE_CHOICE, getFurnitureById } from '../catalog/furniture'
 import {
   DEFAULT_SURFACE_MATERIAL,
@@ -12,10 +13,12 @@ import {
   SURFACE_IDS,
 } from '../catalog/materials'
 import type {
+  BuiltInDecorId,
   CameraPresetId,
   CeilingLightStyle,
   CustomGlbAsset,
   CustomLightingState,
+  DecorFinishState,
   DockTab,
   FurnitureTextureReport,
   FurnitureTransform,
@@ -116,6 +119,7 @@ interface PersistedSlice {
   wallMode: WallDisplayMode
   lightingPreset: LightingPresetId
   customLighting: CustomLightingState
+  decorFinish: DecorFinishState
 }
 
 export interface VrTeleportTarget {
@@ -137,6 +141,7 @@ interface DecorStoreState extends PersistedSlice {
   surfaceUpload: Record<SurfaceId, string | null>
   surfaceUploadRepeat: Record<SurfaceId, [number, number]>
   previousSurfaceMaterial: Partial<Record<SurfaceId, string>>
+  decorUpload: Record<'tvWall' | 'artwork', string | null>
   furnitureUpload: Record<string, string | null>
   furnitureTextureReport: Record<string, FurnitureTextureReport | null>
   uploads: Record<string, UploadedImage>
@@ -156,8 +161,13 @@ interface DecorStoreState extends PersistedSlice {
   toast: ToastNotice | null
 
   setSelected: (selection: Selection) => void
-  selectSurface: (surface: SurfaceId) => void
+  selectSurface: (surface: SurfaceId, roomId?: string) => void
   selectFurniture: (anchorId: string) => void
+  selectDecor: (id: BuiltInDecorId, roomId?: string) => void
+  selectRoom: (roomId: string) => void
+  setDecorFinish: (partial: Partial<DecorFinishState>) => void
+  applyUploadToDecor: (target: 'tvWall' | 'artwork', uploadId: string) => void
+  clearDecorUpload: (target: 'tvWall' | 'artwork') => void
   setActiveTab: (tab: DockTab) => void
   setViewMode: (mode: ViewMode) => void
   enterVrAt: (bpX: number, bpZ: number, yaw?: number) => void
@@ -311,6 +321,20 @@ function sanitizeCustomLighting(raw: Partial<CustomLightingState> | undefined): 
   return base
 }
 
+function sanitizeDecorFinish(raw: Partial<DecorFinishState> | undefined): DecorFinishState {
+  const base = { ...DEFAULT_DECOR_FINISH }
+  if (!raw || typeof raw !== 'object') return base
+  if (typeof raw.tvWallPanel === 'string' && raw.tvWallPanel) base.tvWallPanel = raw.tvWallPanel
+  if (typeof raw.tvWallSlats === 'string' && raw.tvWallSlats) base.tvWallSlats = raw.tvWallSlats
+  if (typeof raw.tvWallLedOn === 'boolean') base.tvWallLedOn = raw.tvWallLedOn
+  if (typeof raw.curtainStyle === 'string' && raw.curtainStyle) base.curtainStyle = raw.curtainStyle
+  if (typeof raw.rugStyle === 'string' && raw.rugStyle) base.rugStyle = raw.rugStyle
+  if (typeof raw.wardrobeStyle === 'string' && raw.wardrobeStyle) base.wardrobeStyle = raw.wardrobeStyle
+  if (typeof raw.sideboardStyle === 'string' && raw.sideboardStyle) base.sideboardStyle = raw.sideboardStyle
+  if (typeof raw.artworkStyle === 'string' && raw.artworkStyle) base.artworkStyle = raw.artworkStyle
+  return base
+}
+
 function sanitizePersisted(raw: Partial<PersistedSlice> | undefined): PersistedSlice {
   const surfaceMaterial = createInitialSurfaceMaterials()
   const surfaceRepeat = createInitialSurfaceRepeats()
@@ -371,6 +395,7 @@ function sanitizePersisted(raw: Partial<PersistedSlice> | undefined): PersistedS
   }
 
   const customLighting = sanitizeCustomLighting(raw?.customLighting)
+  const decorFinish = sanitizeDecorFinish(raw?.decorFinish)
 
   return {
     surfaceMaterial,
@@ -380,6 +405,7 @@ function sanitizePersisted(raw: Partial<PersistedSlice> | undefined): PersistedS
     wallMode,
     lightingPreset,
     customLighting,
+    decorFinish,
   }
 }
 
@@ -392,6 +418,7 @@ function schemeToPersistedPatch(scheme: ShareableScheme): Partial<PersistedSlice
     wallMode: scheme.wm,
     lightingPreset: scheme.lp,
     customLighting: scheme.cl ? sanitizeCustomLighting(scheme.cl) : undefined,
+    decorFinish: scheme.df ? sanitizeDecorFinish(scheme.df) : undefined,
   }
 }
 
@@ -415,6 +442,8 @@ export const useDecorStore = create<DecorStoreState>()(
       surfaceUpload: createInitialSurfaceUploads(),
       surfaceUploadRepeat: createInitialUploadRepeats(),
       previousSurfaceMaterial: {},
+      decorFinish: { ...DEFAULT_DECOR_FINISH },
+      decorUpload: { tvWall: null, artwork: null },
       furnitureChoice: createInitialFurnitureChoices(),
       furnitureTransforms: {},
       furnitureUpload: createInitialAnchorNullMap<string>(),
@@ -448,19 +477,23 @@ export const useDecorStore = create<DecorStoreState>()(
         set((state) => ({
           selected: selection,
           activeTab:
-            selection?.kind === 'surface'
+            selection?.kind === 'surface' || selection?.kind === 'room'
               ? 'materials'
               : selection?.kind === 'furniture'
                 ? 'furniture'
-                : state.activeTab,
+                : selection?.kind === 'decor'
+                  ? selection.id === 'chandelier'
+                    ? 'lighting'
+                    : 'materials'
+                  : state.activeTab,
           transformMode: selection?.kind === 'furniture' ? state.transformMode : 'off',
           gizmoDragging: false,
           draggingFurnitureId: null,
         })),
 
-      selectSurface: (surface) =>
+      selectSurface: (surface, roomId) =>
         set({
-          selected: { kind: 'surface', id: surface },
+          selected: { kind: 'surface', id: surface, roomId },
           activeTab: 'materials',
           transformMode: 'off',
           gizmoDragging: false,
@@ -473,6 +506,57 @@ export const useDecorStore = create<DecorStoreState>()(
           activeTab: 'furniture',
           gizmoDragging: false,
         }),
+
+      selectDecor: (id, roomId) =>
+        set({
+          selected: { kind: 'decor', id, roomId },
+          activeTab: id === 'chandelier' ? 'lighting' : 'materials',
+          transformMode: 'off',
+          gizmoDragging: false,
+          draggingFurnitureId: null,
+        }),
+
+      selectRoom: (roomId) => {
+        const room = getRoomById(roomId)
+        set({
+          selected: room
+            ? { kind: 'surface', id: room.surface, roomId: room.id }
+            : { kind: 'room', roomId },
+          activeTab: 'materials',
+          transformMode: 'off',
+          gizmoDragging: false,
+          draggingFurnitureId: null,
+        })
+      },
+
+      setDecorFinish: (partial) =>
+        set((state) => ({
+          decorFinish: sanitizeDecorFinish({
+            ...state.decorFinish,
+            ...partial,
+          }),
+        })),
+
+      applyUploadToDecor: (target, uploadId) => {
+        const upload = get().uploads[uploadId]
+        if (!upload) return
+        set((state) => ({
+          selected: { kind: 'decor', id: target },
+          activeTab: 'materials',
+          decorUpload: {
+            ...state.decorUpload,
+            [target]: uploadId,
+          },
+        }))
+      },
+
+      clearDecorUpload: (target) =>
+        set((state) => ({
+          decorUpload: {
+            ...state.decorUpload,
+            [target]: null,
+          },
+        })),
 
       setActiveTab: (tab) => set({ activeTab: tab }),
 
@@ -855,6 +939,17 @@ export const useDecorStore = create<DecorStoreState>()(
           cl.accentLampsOn = s.customLighting.accentLampsOn
         }
 
+        const df: Partial<DecorFinishState> = {}
+        const defDf = DEFAULT_DECOR_FINISH
+        if (s.decorFinish.tvWallPanel !== defDf.tvWallPanel) df.tvWallPanel = s.decorFinish.tvWallPanel
+        if (s.decorFinish.tvWallSlats !== defDf.tvWallSlats) df.tvWallSlats = s.decorFinish.tvWallSlats
+        if (s.decorFinish.tvWallLedOn !== defDf.tvWallLedOn) df.tvWallLedOn = s.decorFinish.tvWallLedOn
+        if (s.decorFinish.curtainStyle !== defDf.curtainStyle) df.curtainStyle = s.decorFinish.curtainStyle
+        if (s.decorFinish.rugStyle !== defDf.rugStyle) df.rugStyle = s.decorFinish.rugStyle
+        if (s.decorFinish.wardrobeStyle !== defDf.wardrobeStyle) df.wardrobeStyle = s.decorFinish.wardrobeStyle
+        if (s.decorFinish.sideboardStyle !== defDf.sideboardStyle) df.sideboardStyle = s.decorFinish.sideboardStyle
+        if (s.decorFinish.artworkStyle !== defDf.artworkStyle) df.artworkStyle = s.decorFinish.artworkStyle
+
         const scheme: ShareableScheme = {
           v: 2,
           ...(Object.keys(sm).length > 0 ? { sm } : {}),
@@ -864,6 +959,7 @@ export const useDecorStore = create<DecorStoreState>()(
           ...(s.wallMode !== 'full' ? { wm: s.wallMode } : {}),
           ...(s.lightingPreset !== 'daylight' ? { lp: s.lightingPreset } : {}),
           ...(Object.keys(cl).length > 0 ? { cl } : {}),
+          ...(Object.keys(df).length > 0 ? { df } : {}),
         }
 
         const url = encodeSchemeToUrl(scheme)
@@ -871,6 +967,7 @@ export const useDecorStore = create<DecorStoreState>()(
 
         const hasLocalSessionAssets =
           Object.values(s.surfaceUpload).some(Boolean) ||
+          Object.values(s.decorUpload).some(Boolean) ||
           Object.values(s.furnitureUpload).some(Boolean) ||
           Boolean(s.roomCustomGlb) ||
           Object.values(s.furnitureCustomGlb).some(Boolean)
@@ -909,6 +1006,8 @@ export const useDecorStore = create<DecorStoreState>()(
           surfaceUpload: createInitialSurfaceUploads(),
           surfaceUploadRepeat: createInitialUploadRepeats(),
           previousSurfaceMaterial: {},
+          decorFinish: { ...DEFAULT_DECOR_FINISH },
+          decorUpload: { tvWall: null, artwork: null },
           furnitureChoice: createInitialFurnitureChoices(),
           furnitureTransforms: {},
           furnitureUpload: createInitialAnchorNullMap<string>(),
@@ -944,7 +1043,7 @@ export const useDecorStore = create<DecorStoreState>()(
       },
     }),
     {
-      name: 'home-decor-3d:v4-vr',
+      name: 'home-decor-3d:v5-photoreal',
       storage: createJSONStorage(() => localStorage),
       partialize: (state): PersistedSlice => ({
         surfaceMaterial: state.surfaceMaterial,
@@ -954,6 +1053,7 @@ export const useDecorStore = create<DecorStoreState>()(
         wallMode: state.wallMode,
         lightingPreset: state.lightingPreset,
         customLighting: state.customLighting,
+        decorFinish: state.decorFinish,
       }),
       merge: (persistedState, currentState) => {
         const persisted = sanitizePersisted(persistedState as Partial<PersistedSlice> | undefined)

@@ -1,8 +1,8 @@
-import { ContactShadows, Environment, Lightformer, OrbitControls } from '@react-three/drei'
+import { ContactShadows, Environment, OrbitControls } from '@react-three/drei'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { Bloom, EffectComposer, N8AO, ToneMapping } from '@react-three/postprocessing'
 import { ToneMappingMode } from 'postprocessing'
-import { Component, type ReactNode, useEffect, useMemo, useRef } from 'react'
+import { Component, type ReactNode, Suspense, useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
 import { ANCHORS, CAMERA_PRESETS } from '../catalog/anchors'
@@ -14,6 +14,7 @@ import { CeilingLightFixtures } from './CeilingLightFixtures'
 import { resetPointerCursor } from './cursorManager'
 import { FurnitureSlot } from './FurnitureSlot'
 import { Room } from './Room'
+import { resolvePublicUrl } from './useOptionalGltf'
 import { VrController } from './VrController'
 
 class SceneErrorBoundary extends Component<
@@ -348,41 +349,13 @@ export function RoomScene() {
             color={lightColor}
           />
 
-          {/* 建筑摄影级环境反射贴图（赋予石材、画框电视、镜面、金属真实高光与倒影） */}
-          <Environment resolution={256} frames={1} environmentIntensity={envIntensity}>
-            <Lightformer
-              form="rect"
-              intensity={3.0}
-              color="#fff6e6"
-              position={[0, 2.8, 10]}
-              rotation={[0, Math.PI, 0]}
-              scale={[14, 4.5, 1]}
+          {/* 实拍 360° 建筑摄影棚级 HDRI 环境光照（赋予大理石、真皮、实木、瓷瓶与金属真实高光倒影） */}
+          <Suspense fallback={null}>
+            <Environment
+              files={resolvePublicUrl('textures/studio-interior.hdr')}
+              environmentIntensity={envIntensity * 0.85}
             />
-            <Lightformer
-              form="rect"
-              intensity={1.3}
-              color="#edf3fb"
-              position={[0, 10, 0]}
-              rotation={[Math.PI / 2, 0, 0]}
-              scale={[14, 14, 1]}
-            />
-            <Lightformer
-              form="rect"
-              intensity={1.0}
-              color="#e6effa"
-              position={[0, 3.0, -10]}
-              rotation={[0, 0, 0]}
-              scale={[10, 3.5, 1]}
-            />
-            <Lightformer
-              form="rect"
-              intensity={0.5}
-              color="#ccb293"
-              position={[0, -5, 0]}
-              rotation={[-Math.PI / 2, 0, 0]}
-              scale={[14, 14, 1]}
-            />
-          </Environment>
+          </Suspense>
 
           <Room />
           <CeilingLightFixtures />

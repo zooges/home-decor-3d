@@ -62,7 +62,12 @@ export function TopBar({
             <CubeIcon />
           </span>
           <h1 className="brand-pill__title">栖室</h1>
-          <span className="brand-pill__sub">118㎡ 三室两厅</span>
+          <span
+            className="brand-pill__sub"
+            title="建筑面积约 136㎡ · 户型图实测套内净面积 101.2㎡（标准高层得房率约 74.4%）"
+          >
+            136㎡ · 套内101.2㎡
+          </span>
         </div>
 
         <button

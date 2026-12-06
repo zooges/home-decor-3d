@@ -4,6 +4,7 @@ import { useDecorStore } from './store/useDecorStore'
 import { Dock } from './ui/Dock'
 import { FurnitureQuickBar } from './ui/FurnitureQuickBar'
 import { HintBar } from './ui/HintBar'
+import { FloatingSpecPill } from './ui/SpecCard'
 import { Toast } from './ui/Toast'
 import { TopBar } from './ui/TopBar'
 import { VrHud } from './ui/VrHud'
@@ -18,12 +19,15 @@ export function App() {
   const setViewMode = useDecorStore((s) => s.setViewMode)
   const triggerCameraPreset = useDecorStore((s) => s.triggerCameraPreset)
 
-  // 选中表面时自动展开面板方便换材；VR 模式下不强行弹出遮挡视野
+  // 选中表面、房间或软硬装元素时自动展开面板查看具体参数并编辑；VR 模式下不强行弹出遮挡视野
   useEffect(() => {
-    if (selected?.kind === 'surface') {
+    if (
+      viewMode !== 'vr' &&
+      (selected?.kind === 'surface' || selected?.kind === 'decor' || selected?.kind === 'room')
+    ) {
       setDockOpen(true)
     }
-  }, [selected])
+  }, [selected, viewMode])
 
   // 全局快捷键：Esc 取消选中/退出旋转环/退出 VR，R 复位视角（VR 下 WASD 专属行走，不抢占 W）
   useEffect(() => {
@@ -65,6 +69,7 @@ export function App() {
       <TopBar dockOpen={dockOpen} onToggleDock={() => setDockOpen((v) => !v)} />
       <Dock open={dockOpen} />
       <FurnitureQuickBar dockOpen={dockOpen} onOpenDock={() => setDockOpen(true)} />
+      <FloatingSpecPill dockOpen={dockOpen} onOpenDock={() => setDockOpen(true)} />
       <VrHud />
       <HintBar />
       <Toast />

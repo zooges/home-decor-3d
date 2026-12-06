@@ -3,10 +3,22 @@ import type { ThreeEvent } from '@react-three/fiber'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import {
+  CURTAIN_OPTIONS,
+  findOptionOrFirst,
+  RUG_OPTIONS,
+  SIDEBOARD_OPTIONS,
+  TV_WALL_PANEL_OPTIONS,
+  TV_WALL_SLAT_OPTIONS,
+  WARDROBE_OPTIONS,
+  type DecorFinishOption,
+} from '../catalog/decorElements'
+import {
   APARTMENT_DIMENSIONS,
   APARTMENT_WALLS,
   CEILING_ZONES,
   FLOOR_ZONES,
+  getRoomAtWorldPos,
+  getRoomById,
   ROOM_LABELS,
   toWorldX,
   toWorldZ,
@@ -14,10 +26,17 @@ import {
   type WallSpec,
 } from '../catalog/floorPlan'
 import { useDecorStore } from '../store/useDecorStore'
-import type { SurfaceId, WallDisplayMode } from '../types/decor'
+import type { BuiltInDecorId, SurfaceId, WallDisplayMode } from '../types/decor'
 import { kelvinToHex } from '../utils/colorTemp'
 import { ApartmentFixtures } from './ApartmentFixtures'
 import { popPointerCursor, pushPointerCursor } from './cursorManager'
+import {
+  ensureNormalizedPanelUv,
+  ensurePerIslandArtUv,
+  ensureWorldBoxUv,
+  getBuiltInArtworkTexture,
+  getDecorPbrSet,
+} from './decorTextures'
 import { enhanceModelMaterialsWithMicroPbr } from './furniturePbrMaps'
 import { LabelSprite } from './LabelSprite'
 import {
@@ -68,6 +87,96 @@ function useRoomCyclesAoTexture(): THREE.Texture | null {
     }
   }, [])
 
+  return tex
+}
+
+function matchDecorId(name: string): BuiltInDecorId | null {
+  const lower = name.trim().toLowerCase()
+  if (lower === 'tvfeaturepanel' || lower === 'featurewallslats' || lower === 'accentleds') {
+    return 'tvWall'
+  }
+  if (lower === 'curtaindrapes' || lower === 'curtainsheer') return 'curtain'
+  if (lower === 'rugliving' || lower === 'rugmaster') return 'rug'
+  if (
+    lower === 'builtinwardrobes' ||
+    lower === 'wardrobehandles' ||
+    lower === 'kitchenbathcabinets'
+  ) {
+    return 'wardrobe'
+  }
+  if (
+    lower === 'livingsideboard' ||
+    lower === 'livingsideboardtop' ||
+    lower.startsWith('potted_plant_04')
+  ) {
+    return 'sideboard'
+  }
+  if (lower === 'artcanvases' || lower === 'artframes') return 'artwork'
+  return null
+}
+
+function applyDecorFinishOption(
+  mat: THREE.MeshStandardMaterial,
+  opt: DecorFinishOption,
+  selectedHighlight: boolean
+): void {
+  if (opt.pbrDir) {
+    const pbr = getDecorPbrSet(opt.pbrDir, opt.repeat ?? [2, 2])
+    mat.map = opt.normalOnly ? null : pbr.map
+    mat.normalMap = pbr.normalMap
+    mat.normalScale.set(opt.normalOnly ? 0.55 : 0.45, opt.normalOnly ? 0.55 : 0.45)
+    mat.roughnessMap = pbr.roughnessMap
+    mat.roughness = opt.normalOnly ? opt.roughness : 1.0
+  } else {
+    mat.map = null
+    mat.normalMap = null
+    mat.roughnessMap = null
+    mat.roughness = opt.roughness
+  }
+  mat.color.set(opt.color)
+  mat.metalness = opt.metalness
+  if (selectedHighlight) {
+    mat.emissive.set('#b55635')
+    mat.emissiveIntensity = 0.045
+  } else {
+    mat.emissive.set('#000000')
+    mat.emissiveIntensity = 0
+  }
+  mat.needsUpdate = true
+}
+
+function useUploadedTexture(objectUrl: string | undefined): THREE.Texture | null {
+  const [tex, setTex] = useState<THREE.Texture | null>(null)
+  useEffect(() => {
+    if (!objectUrl) {
+      setTex(null)
+      return
+    }
+    let cancelled = false
+    let owned: THREE.Texture | null = null
+    aoLoader.load(
+      objectUrl,
+      (loaded) => {
+        if (cancelled) {
+          loaded.dispose()
+          return
+        }
+        loaded.colorSpace = THREE.SRGBColorSpace
+        loaded.anisotropy = 8
+        loaded.needsUpdate = true
+        owned = loaded
+        setTex(loaded)
+      },
+      undefined,
+      () => {
+        if (!cancelled) setTex(null)
+      }
+    )
+    return () => {
+      cancelled = true
+      if (owned) owned.dispose()
+    }
+  }, [objectUrl])
   return tex
 }
 
@@ -611,17 +720,36 @@ function ProceduralApartment({
 export function Room() {
   const selected = useDecorStore((s) => s.selected)
   const selectSurface = useDecorStore((s) => s.selectSurface)
+  const selectDecor = useDecorStore((s) => s.selectDecor)
   const wallMode = useDecorStore((s) => s.wallMode)
   const viewMode = useDecorStore((s) => s.viewMode)
   const vrClickMode = useDecorStore((s) => s.vrClickMode)
   const teleportVrToWorld = useDecorStore((s) => s.teleportVrToWorld)
   const customLighting = useDecorStore((s) => s.customLighting)
+  const decorFinish = useDecorStore((s) => s.decorFinish)
+  const tvWallUploadId = useDecorStore((s) => s.decorUpload.tvWall)
+  const artworkUploadId = useDecorStore((s) => s.decorUpload.artwork)
+  const tvWallUpload = useDecorStore((s) => (tvWallUploadId ? s.uploads[tvWallUploadId] : undefined))
+  const artworkUpload = useDecorStore((s) =>
+    artworkUploadId ? s.uploads[artworkUploadId] : undefined
+  )
   const showRoomLabels = useDecorStore((s) => s.showRoomLabels)
   const roomCustomGlb = useDecorStore((s) => s.roomCustomGlb)
   const setRoomGlbReport = useDecorStore((s) => s.setRoomGlbReport)
 
   const selectedSurface = selected?.kind === 'surface' ? selected.id : null
+  const selectedDecorId = selected?.kind === 'decor' ? selected.id : null
+  const selectedRoomId =
+    selected?.kind === 'surface'
+      ? selected.roomId
+      : selected?.kind === 'room'
+        ? selected.roomId
+        : undefined
+  const selectedRoom = selectedRoomId ? getRoomById(selectedRoomId) : undefined
   const effectiveWallMode: WallDisplayMode = viewMode === 'vr' ? 'full' : wallMode
+
+  const tvWallUploadTex = useUploadedTexture(tvWallUpload?.objectUrl)
+  const artworkUploadTex = useUploadedTexture(artworkUpload?.objectUrl)
 
   const wallMaterial = useSurfaceMaterial('wall', selectedSurface === 'wall')
   const floorMaterial = useSurfaceMaterial('floor', selectedSurface === 'floor')
@@ -651,12 +779,34 @@ export function Room() {
       if (node instanceof THREE.Mesh) {
         meshNames.push(node.name || '(未命名网格)')
         const surface = matchSurfaceName(node.name)
+        const decorId = matchDecorId(node.name)
         if (surface) {
           node.userData.surfaceId = surface
           matched.add(surface)
-        } else if (/glass|mirror|cove|curtain|rug|led|downlight|art|leaf|soil/i.test(node.name)) {
-          node.castShadow = false
-          node.receiveShadow = !/led|downlight|glass/i.test(node.name)
+        } else {
+          if (decorId) {
+            node.userData.decorId = decorId
+          }
+          const lower = node.name.trim().toLowerCase()
+          if (lower === 'tvfeaturepanel') {
+            ensureNormalizedPanelUv(node.geometry)
+          } else if (lower === 'artcanvases') {
+            ensurePerIslandArtUv(node.geometry)
+          } else if (
+            lower === 'featurewallslats' ||
+            lower === 'curtaindrapes' ||
+            lower === 'rugliving' ||
+            lower === 'rugmaster' ||
+            lower === 'builtinwardrobes' ||
+            lower === 'kitchenbathcabinets' ||
+            lower === 'livingsideboard'
+          ) {
+            ensureWorldBoxUv(node.geometry, lower.startsWith('rug') ? 1.4 : 1.8)
+          }
+          if (/glass|mirror|cove|curtain|rug|led|downlight|art|leaf|soil/i.test(node.name)) {
+            node.castShadow = false
+            node.receiveShadow = !/led|downlight|glass/i.test(node.name)
+          }
         }
         if (/curtain/i.test(node.name)) {
           const mats = Array.isArray(node.material) ? node.material : [node.material]
@@ -765,12 +915,16 @@ export function Room() {
   useEffect(() => {
     if (!glbRoom) return
     const hex = kelvinToHex(customLighting.kelvin)
-    const on = customLighting.coveLedOn
-    const intensity = on ? Math.max(0.45, 2.45 * customLighting.interiorBrightness) : 0
 
     glbRoom.traverse((node) => {
       if (!(node instanceof THREE.Mesh)) return
-      if (!/coveled|accentled/i.test(node.name)) return
+      const lower = node.name.trim().toLowerCase()
+      if (lower !== 'coveled' && lower !== 'accentleds') return
+      const isAccent = lower === 'accentleds'
+      const on = isAccent
+        ? customLighting.coveLedOn && decorFinish.tvWallLedOn
+        : customLighting.coveLedOn
+      const intensity = on ? Math.max(0.45, 2.45 * customLighting.interiorBrightness) : 0
       const mats = Array.isArray(node.material) ? node.material : [node.material]
       for (const m of mats) {
         if (!(m instanceof THREE.MeshStandardMaterial)) continue
@@ -785,8 +939,73 @@ export function Room() {
     customLighting.coveLedOn,
     customLighting.interiorBrightness,
     customLighting.kelvin,
+    decorFinish.tvWallLedOn,
     glbRoom,
   ])
+
+  // 实时应用电视墙、格栅、窗帘、地毯、衣柜、水吧柜、装饰画等全屋软硬装材质与选中高亮
+  useEffect(() => {
+    if (!glbRoom) return
+    const tvPanelOpt = findOptionOrFirst(TV_WALL_PANEL_OPTIONS, decorFinish.tvWallPanel)
+    const tvSlatOpt = findOptionOrFirst(TV_WALL_SLAT_OPTIONS, decorFinish.tvWallSlats)
+    const curtainOpt = findOptionOrFirst(CURTAIN_OPTIONS, decorFinish.curtainStyle)
+    const rugOpt = findOptionOrFirst(RUG_OPTIONS, decorFinish.rugStyle)
+    const wardrobeOpt = findOptionOrFirst(WARDROBE_OPTIONS, decorFinish.wardrobeStyle)
+    const sideboardOpt = findOptionOrFirst(SIDEBOARD_OPTIONS, decorFinish.sideboardStyle)
+    const builtInArtTex = getBuiltInArtworkTexture(decorFinish.artworkStyle)
+
+    glbRoom.traverse((node) => {
+      if (!(node instanceof THREE.Mesh)) return
+      const lower = node.name.trim().toLowerCase()
+      const mat = Array.isArray(node.material) ? node.material[0] : node.material
+      if (!(mat instanceof THREE.MeshStandardMaterial)) return
+
+      if (lower === 'tvfeaturepanel') {
+        if (tvWallUploadTex) {
+          mat.map = tvWallUploadTex
+          mat.normalMap = null
+          mat.roughnessMap = null
+          mat.color.set('#ffffff')
+          mat.roughness = 0.42
+          mat.metalness = 0.02
+          mat.emissive.set(selectedDecorId === 'tvWall' ? '#b55635' : '#000000')
+          mat.emissiveIntensity = selectedDecorId === 'tvWall' ? 0.14 : 0
+          mat.needsUpdate = true
+        } else {
+          applyDecorFinishOption(mat, tvPanelOpt, selectedDecorId === 'tvWall')
+        }
+      } else if (lower === 'featurewallslats') {
+        node.visible = !tvSlatOpt.hidden
+        if (!tvSlatOpt.hidden) {
+          applyDecorFinishOption(mat, tvSlatOpt, selectedDecorId === 'tvWall')
+        }
+      } else if (lower === 'curtaindrapes') {
+        node.visible = !curtainOpt.hidden
+        if (!curtainOpt.hidden) {
+          applyDecorFinishOption(mat, curtainOpt, selectedDecorId === 'curtain')
+        }
+      } else if (lower === 'rugliving' || lower === 'rugmaster') {
+        node.visible = !rugOpt.hidden
+        if (!rugOpt.hidden) {
+          applyDecorFinishOption(mat, rugOpt, selectedDecorId === 'rug')
+        }
+      } else if (lower === 'builtinwardrobes' || lower === 'kitchenbathcabinets') {
+        applyDecorFinishOption(mat, wardrobeOpt, selectedDecorId === 'wardrobe')
+      } else if (lower === 'livingsideboard') {
+        applyDecorFinishOption(mat, sideboardOpt, selectedDecorId === 'sideboard')
+      } else if (lower === 'artcanvases') {
+        mat.map = artworkUploadTex ?? builtInArtTex
+        mat.normalMap = null
+        mat.roughnessMap = null
+        mat.color.set('#ffffff')
+        mat.roughness = 0.68
+        mat.metalness = 0.0
+        mat.emissive.set(selectedDecorId === 'artwork' ? '#b55635' : '#000000')
+        mat.emissiveIntensity = selectedDecorId === 'artwork' ? 0.12 : 0
+        mat.needsUpdate = true
+      }
+    })
+  }, [artworkUploadTex, decorFinish, glbRoom, selectedDecorId, tvWallUploadTex])
 
   const wallHeight =
     effectiveWallMode === 'cutaway'
@@ -802,6 +1021,13 @@ export function Room() {
           object={glbRoom}
           onClick={(e: ThreeEvent<MouseEvent>) => {
             if (e.delta > 5) return
+            const decorId = e.object.userData.decorId as BuiltInDecorId | undefined
+            if (decorId) {
+              e.stopPropagation()
+              const room = getRoomAtWorldPos(e.point.x, e.point.z)
+              selectDecor(decorId, room?.id)
+              return
+            }
             const surface = e.object.userData.surfaceId as SurfaceId | undefined
             if (!surface) return
             e.stopPropagation()
@@ -809,7 +1035,8 @@ export function Room() {
               teleportVrToWorld(e.point.x, e.point.z)
               return
             }
-            selectSurface(surface)
+            const room = getRoomAtWorldPos(e.point.x, e.point.z)
+            selectSurface(surface, room?.id)
           }}
           onPointerMove={(e: ThreeEvent<PointerEvent>) => {
             if (!isVrWalkClick) return
@@ -825,13 +1052,13 @@ export function Room() {
             }
           }}
           onPointerOver={(e: ThreeEvent<PointerEvent>) => {
-            if (e.object.userData.surfaceId) {
+            if (e.object.userData.surfaceId || e.object.userData.decorId) {
               e.stopPropagation()
               pushPointerCursor()
             }
           }}
           onPointerOut={(e: ThreeEvent<PointerEvent>) => {
-            if (e.object.userData.surfaceId) {
+            if (e.object.userData.surfaceId || e.object.userData.decorId) {
               e.stopPropagation()
               popPointerCursor()
             }
@@ -855,28 +1082,49 @@ export function Room() {
           </mesh>
         </group>
 
-        {/* 选中地面分区高亮轮廓 */}
-        {FLOOR_ZONES.map((zone) => {
-          if (selectedSurface !== zone.surface) return null
-          const x1 = toWorldX(zone.x1) + 0.03
-          const x2 = toWorldX(zone.x2) - 0.03
-          const z1 = toWorldZ(zone.z1) + 0.03
-          const z2 = toWorldZ(zone.z2) - 0.03
-          return (
-            <Line
-              key={`sel-${zone.id}`}
-              points={[
-                [x1, 0.015, z1],
-                [x2, 0.015, z1],
-                [x2, 0.015, z2],
-                [x1, 0.015, z2],
-                [x1, 0.015, z1],
-              ]}
-              color={HIGHLIGHT_COLOR}
-              lineWidth={2}
-            />
-          )
-        })}
+        {/* 选中房间或地面分区高亮轮廓（优先精确框选所点房间） */}
+        {selectedRoom
+          ? selectedRoom.zones.map(([rx1, rz1, rx2, rz2], idx) => {
+              const x1 = toWorldX(rx1) + 0.04
+              const x2 = toWorldX(rx2) - 0.04
+              const z1 = toWorldZ(rz1) + 0.04
+              const z2 = toWorldZ(rz2) - 0.04
+              return (
+                <Line
+                  key={`sel-room-${selectedRoom.id}-${idx}`}
+                  points={[
+                    [x1, 0.018, z1],
+                    [x2, 0.018, z1],
+                    [x2, 0.018, z2],
+                    [x1, 0.018, z2],
+                    [x1, 0.018, z1],
+                  ]}
+                  color={HIGHLIGHT_COLOR}
+                  lineWidth={2.6}
+                />
+              )
+            })
+          : FLOOR_ZONES.map((zone) => {
+              if (selectedSurface !== zone.surface) return null
+              const x1 = toWorldX(zone.x1) + 0.03
+              const x2 = toWorldX(zone.x2) - 0.03
+              const z1 = toWorldZ(zone.z1) + 0.03
+              const z2 = toWorldZ(zone.z2) - 0.03
+              return (
+                <Line
+                  key={`sel-${zone.id}`}
+                  points={[
+                    [x1, 0.015, z1],
+                    [x2, 0.015, z1],
+                    [x2, 0.015, z2],
+                    [x1, 0.015, z2],
+                    [x1, 0.015, z1],
+                  ]}
+                  color={HIGHLIGHT_COLOR}
+                  lineWidth={2}
+                />
+              )
+            })}
 
         {/* 选中墙面高亮轮廓 */}
         {selectedSurface === 'wall' && (

@@ -12,6 +12,7 @@
   /Applications/Blender.app/Contents/MacOS/Blender --background --python scripts/blender_generate_apartment.py
 """
 
+import glob
 import math
 import os
 import time
@@ -29,6 +30,47 @@ PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MODELS_DIR = os.path.join(PROJECT_ROOT, "public", "models")
 TEXTURES_DIR = os.path.join(PROJECT_ROOT, "public", "textures")
 BLENDER_DIR = os.path.join(PROJECT_ROOT, "blender")
+PH_DIR = os.path.join(BLENDER_DIR, "polyhaven_models")
+
+
+def import_polyhaven_prop(asset_id: str, col, uniform_scale: float, bp_x: float, bp_z: float, z_base: float = 0.0, rot_z: float = 0.0):
+    """导入本地 Poly Haven CC0 实拍绿植/器皿高模并定位至真实户型坐标"""
+    gltfs = glob.glob(os.path.join(PH_DIR, asset_id, "*.gltf"))
+    if not gltfs:
+        return []
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=gltfs[0])
+    new_objs = [o for o in bpy.data.objects if o not in before]
+    mesh_objs = [o for o in new_objs if o.type == "MESH"]
+    bpy.context.view_layer.update()
+    pts = [o.matrix_world @ Vector(b) for o in mesh_objs for b in o.bound_box]
+    cx = (min(p.x for p in pts) + max(p.x for p in pts)) * 0.5
+    cy = (min(p.y for p in pts) + max(p.y for p in pts)) * 0.5
+    min_z = min(p.z for p in pts)
+    target_loc = bp_to_bl(bp_x, bp_z, z_base)
+    m_norm = (
+        Matrix.Translation(target_loc)
+        @ Matrix.Rotation(rot_z, 4, "Z")
+        @ Matrix.Diagonal((uniform_scale, uniform_scale, uniform_scale, 1.0))
+        @ Matrix.Translation((-cx, -cy, -min_z))
+    )
+    out = []
+    for obj in new_objs:
+        if obj.type == "MESH":
+            world_m = obj.matrix_world.copy()
+            obj.parent = None
+            obj.matrix_world = Matrix.Identity(4)
+            obj.data = obj.data.copy()
+            obj.data.transform(m_norm @ world_m)
+            obj.data.update()
+            for c in list(obj.users_collection):
+                c.objects.unlink(obj)
+            col.objects.link(obj)
+            obj["is_polyhaven"] = True
+            out.append(obj)
+        else:
+            bpy.data.objects.remove(obj, do_unlink=True)
+    return out
 
 
 def bp_to_bl(bp_x: float, bp_z: float, h: float = 0.0) -> Vector:
@@ -603,92 +645,16 @@ def build_wardrobes_and_staging(is_full: bool, mats, fix_col):
         add_pleated_curtain(bm_curtain, 9.38, 9.94, 11.40, 0.02, 2.66, 5, 0.045)
         add_pleated_curtain(bm_sheer, 7.38, 9.42, 11.48, 0.03, 2.66, 12, 0.02)
 
-    # 5. 大型竖棱陶盆仿真橄榄树/琴叶榕（真实弧形杯状叶片 + 曲线多枝干 + 盆土）
-    bm_soil = bmesh.new()
+    # 5. 水吧柜面实拍花艺摆件（落地大型盆栽升级为独立可拖拽/换款/缩放的 3D 家具锚点）
+    import_polyhaven_prop("potted_plant_04", fix_col, 0.92, 0.31, 8.68, 0.855, 0.2)
+    import_polyhaven_prop("ceramic_vase_01", fix_col, 0.86, 0.31, 8.18, 0.855, 0.0)
 
-    def add_cupped_leaf(bm, origin, rot_euler, length, width):
-        """构建真实自然卷曲杯状植物叶片（含中脉 V 折与叶尖微垂），摒弃生硬圆片"""
-        nu, nv = 4, 2
-        grid = []
-        for iu in range(nu + 1):
-            u = iu / nu  # 0=叶柄 -> 1=叶尖
-            half_w = width * 0.5 * math.sin(u * math.pi) ** 0.72
-            arch_z = math.sin(u * math.pi) * (length * 0.14) - (u ** 2.2) * (length * 0.12)
-            row = []
-            for iv in range(nv + 1):
-                v = (iv / nv) * 2.0 - 1.0  # -1..1 叶片左右
-                y = v * half_w
-                # 叶片中脉微凹 V 折
-                z = arch_z + abs(v) * (width * 0.10)
-                row.append(bm.verts.new((u * length, y, z)))
-            grid.append(row)
-        m_leaf = Matrix.Translation(origin) @ Euler(rot_euler, "XYZ").to_matrix().to_4x4()
-        verts_created = [v for row in grid for v in row]
-        bmesh.ops.transform(bm, matrix=m_leaf, verts=verts_created)
-        for iu in range(nu):
-            for iv in range(nv):
-                bm.faces.new((grid[iu][iv], grid[iu + 1][iv], grid[iu + 1][iv + 1], grid[iu][iv + 1]))
-
-    def add_indoor_plant(bp_x, bp_z, scale_f=1.0):
-        c = bp_to_bl(bp_x, bp_z, 0.0)
-        pot_h = 0.44 * scale_f
-        pot_r = 0.21 * scale_f
-        # 竖棱质感大陶盆
-        segs = 36
-        rings = []
-        for r_fac, z_fac in ((0.74, 0.0), (0.86, 0.25), (0.98, 0.72), (1.0, 1.0), (0.90, 1.0), (0.86, 0.88)):
-            ring = []
-            for i in range(segs):
-                a = (i / segs) * math.pi * 2.0
-                flute = 1.0 + 0.022 * math.sin(a * 18.0) if r_fac >= 0.86 else 1.0
-                rr = pot_r * r_fac * flute
-                ring.append(bm_pot.verts.new((c.x + math.cos(a) * rr, c.y + math.sin(a) * rr, pot_h * z_fac)))
-            rings.append(ring)
-        for ri in range(len(rings) - 1):
-            for i in range(segs):
-                j = (i + 1) % segs
-                bm_pot.faces.new((rings[ri][i], rings[ri][j], rings[ri + 1][j], rings[ri + 1][i]))
-        # 盆内深色泥土面
-        bmesh.ops.create_cone(
-            bm_soil, cap_ends=True, cap_tris=False, segments=24,
-            radius1=pot_r * 0.86, radius2=pot_r * 0.86, depth=0.02,
-            matrix=Matrix.Translation((c.x, c.y, pot_h * 0.88)),
-        )
-        # 五条自然错落主干与分枝
-        branches = [
-            (0.0, 0.0, 1.62 * scale_f, 0.04, -0.04),
-            (0.11 * scale_f, 0.07 * scale_f, 1.38 * scale_f, 0.24, -0.18),
-            (-0.10 * scale_f, -0.06 * scale_f, 1.26 * scale_f, -0.22, 0.24),
-            (0.06 * scale_f, -0.11 * scale_f, 1.12 * scale_f, -0.26, -0.14),
-            (-0.08 * scale_f, 0.10 * scale_f, 1.04 * scale_f, 0.20, 0.22),
-        ]
-        for b_idx, (bx, by, bh, rx, ry) in enumerate(branches):
-            stem_h = bh - pot_h * 0.72
-            bmesh.ops.create_cone(
-                bm_trunk, cap_ends=True, cap_tris=False, segments=10,
-                radius1=0.017 * scale_f, radius2=0.008 * scale_f, depth=stem_h,
-                matrix=Matrix.Translation((c.x + bx * 0.5, c.y + by * 0.5, pot_h * 0.72 + stem_h / 2.0))
-                @ Euler((rx, ry, 0), "XYZ").to_matrix().to_4x4(),
-            )
-            # 沿分枝中上部错落舒展 10 片杯状宽叶
-            for li in range(10):
-                t = 0.42 + (li / 9.0) * 0.58
-                ang = li * 2.39996 + b_idx * 1.4  # 黄金角自然叶序
-                lx = c.x + bx * t + math.cos(ang) * 0.025 * scale_f
-                ly = c.y + by * t + math.sin(ang) * 0.025 * scale_f
-                lz = pot_h * 0.75 + stem_h * t
-                pitch = -0.18 - (1.0 - t) * 0.35 + (li % 3) * 0.12
-                roll = math.sin(ang * 2.0) * 0.16
-                add_cupped_leaf(bm_leaf, (lx, ly, lz), (roll, pitch, ang), 0.24 * scale_f, 0.13 * scale_f)
-
-    add_indoor_plant(5.82, 10.72, scale_f=1.18 if is_full else 0.78)
-    add_indoor_plant(6.22, 6.62, scale_f=0.96 if is_full else 0.72)
-
-    # 6. 极简实木框装饰画 + 客厅西墙悬浮水吧柜 + 电视/主卧背景墙实木格栅护墙板 + 阳台休闲桌椅 + 墙面开关
+    # 6. 极简实木框装饰画 + 客厅西墙悬浮水吧柜 + 独立可编辑电视背景墙饰面板与实木格栅 + 阳台休闲桌椅 + 墙面开关
     bm_sideboard = bmesh.new()
     bm_sideboard_top = bmesh.new()
     bm_switches = bmesh.new()
     bm_feature_slats = bmesh.new()
+    bm_tv_panel = bmesh.new()
     bm_accent_led = bmesh.new()
 
     # 客厅沙发后西墙悬浮咖啡水吧边柜 (bpX: 0.10..0.52, bpZ: 6.55..9.35)
@@ -722,9 +688,9 @@ def build_wardrobes_and_staging(is_full: bool, mats, fix_col):
                 sl1, sl2 = bp_to_bl(6.585, z_cur + 0.030, 0.08), bp_to_bl(6.625, z_cur, 2.65)
                 add_box_mesh(bm_feature_slats, sl1.x, sl1.y, 0.08, sl2.x, sl2.y, 2.65, bevel_width=0.003)
                 z_cur += 0.052
-        # 电视背景墙居中微凸艺术肌理饰面板 + 两侧竖向隐藏暖光洗墙灯槽
-        tvp1, tvp2 = bp_to_bl(6.595, 9.36, 0.08), bp_to_bl(6.628, 7.20, 2.65)
-        add_box_mesh(bm_wardrobe, tvp1.x, tvp1.y, 0.08, tvp2.x, tvp2.y, 2.65, bevel_width=0.005)
+        # 电视背景墙居中独立岩板/饰面板（单独命名 TvFeaturePanel，可在网页中点击查看尺寸并独立换材与贴图！）
+        tvp1, tvp2 = bp_to_bl(6.592, 9.36, 0.08), bp_to_bl(6.628, 7.20, 2.65)
+        add_box_mesh(bm_tv_panel, tvp1.x, tvp1.y, 0.08, tvp2.x, tvp2.y, 2.65, bevel_width=0.006)
         for lz in (7.185, 9.375):
             la1, la2 = bp_to_bl(6.598, lz + 0.012, 0.16), bp_to_bl(6.615, lz - 0.012, 2.60)
             add_box_mesh(bm_accent_led, la1.x, la1.y, 0.16, la2.x, la2.y, 2.60)
@@ -763,7 +729,7 @@ def build_wardrobes_and_staging(is_full: bool, mats, fix_col):
             sc = bp_to_bl(sx, sz, 1.28)
             add_box_mesh(bm_switches, sc.x - 0.045, sc.y - 0.012, 1.23, sc.x + 0.045, sc.y + 0.012, 1.32, bevel_width=0.002)
 
-    for b in (bm_wardrobe, bm_rug_living, bm_rug_master, bm_pot, bm_frame, bm_art, bm_sideboard, bm_sideboard_top, bm_feature_slats):
+    for b in (bm_wardrobe, bm_rug_living, bm_rug_master, bm_pot, bm_frame, bm_art, bm_sideboard, bm_sideboard_top, bm_feature_slats, bm_tv_panel):
         apply_meter_box_uv(b, tile_scale=1.0)
 
     finalize_bmesh_object("BuiltInWardrobes", bm_wardrobe, mats["wardrobe"], fix_col)
@@ -771,16 +737,16 @@ def build_wardrobes_and_staging(is_full: bool, mats, fix_col):
     finalize_bmesh_object("LivingSideboard", bm_sideboard, mats["oak"], fix_col)
     finalize_bmesh_object("LivingSideboardTop", bm_sideboard_top, mats["stone"], fix_col)
     finalize_bmesh_object("FeatureWallSlats", bm_feature_slats, mats["slat_wood"], fix_col)
+    finalize_bmesh_object("TvFeaturePanel", bm_tv_panel, mats["tv_panel"], fix_col)
     finalize_bmesh_object("AccentLEDs", bm_accent_led, mats["led_warm"], fix_col)
     finalize_bmesh_object("WallSwitches", bm_switches, mats["baseboard"], fix_col)
     finalize_bmesh_object("RugLiving", bm_rug_living, mats["rug_living"], fix_col)
     finalize_bmesh_object("RugMaster", bm_rug_master, mats["rug_master"], fix_col)
     finalize_bmesh_object("CurtainDrapes", bm_curtain, mats["curtain"], fix_col, smooth=True)
     finalize_bmesh_object("CurtainSheer", bm_sheer, mats["sheer"], fix_col, smooth=True)
-    finalize_bmesh_object("PlantPots", bm_pot, mats["terracotta_pot"], fix_col, smooth=True)
-    finalize_bmesh_object("PlantSoil", bm_soil, mats["dark"], fix_col, smooth=True)
-    finalize_bmesh_object("PlantTrunks", bm_trunk, mats["entry_door"], fix_col, smooth=True)
-    finalize_bmesh_object("PlantLeaves", bm_leaf, mats["leaf"], fix_col, smooth=True)
+    bm_pot.free()
+    bm_trunk.free()
+    bm_leaf.free()
     finalize_bmesh_object("ArtFrames", bm_frame, mats["oak"], fix_col)
     finalize_bmesh_object("ArtCanvases", bm_art, mats["art_canvas"], fix_col)
     finalize_bmesh_object("WasherRings", bm_washer, mats["chrome"], fix_col, smooth=True)
@@ -940,6 +906,7 @@ def build_apartment_scene(wall_height: float, is_full: bool):
         "bronze": make_material("Window_Bronze", (0.24, 0.22, 0.20, 1.0), roughness=0.42, metallic=0.52),
         "oak": make_material("Trim_Oak", (0.76, 0.65, 0.52, 1.0), roughness=0.55),
         "slat_wood": make_material("Slat_Wood_Oak", (0.64, 0.49, 0.34, 1.0), roughness=0.48),
+        "tv_panel": make_material("Tv_Feature_Panel", (0.86, 0.84, 0.80, 1.0), roughness=0.42),
         "door_frame": make_material("Door_Frame", (0.86, 0.83, 0.78, 1.0), roughness=0.58),
         "door_leaf": make_material("Door_Leaf_Oak", (0.83, 0.76, 0.67, 1.0), roughness=0.52),
         "entry_door": make_material("Entry_Door_Walnut", (0.36, 0.27, 0.21, 1.0), roughness=0.50),
@@ -1199,6 +1166,8 @@ def export_glb(filepath: str):
         export_texcoords=True,
         export_materials="EXPORT",
         export_vertex_color="ACTIVE",
+        export_image_format="JPEG",
+        export_image_quality=82,
         export_draco_mesh_compression_enable=True,
         export_draco_mesh_compression_level=6,
     )

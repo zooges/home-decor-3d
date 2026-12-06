@@ -170,6 +170,8 @@ export function useSurfaceMaterial(surface: SurfaceId, isSelected: boolean): THR
       if (loadedNormal) {
         configureTexture(loadedNormal, repeat, false)
         material.normalMap = loadedNormal
+        const ns = asset.normalScale ?? 0.6
+        material.normalScale.set(ns, ns)
       } else {
         material.normalMap = null
       }
@@ -179,7 +181,25 @@ export function useSurfaceMaterial(surface: SurfaceId, isSelected: boolean): THR
       } else {
         material.roughnessMap = null
       }
-      material.color.set('#ffffff')
+      material.color.set(asset.tintColor ?? '#ffffff')
+      material.roughness = loadedRoughness ? Math.min(1, asset.roughness) : asset.roughness
+      material.metalness = asset.metalness
+    } else if (!asset.mapUrl && loadedNormal) {
+      // 纯净高亮建筑乳胶漆 / 艺术微水泥：保留真实拍摄的墙面微观肌理法线与粗糙度，避免暗灰底图污染明亮墙顶
+      configureTexture(loadedNormal, repeat, false)
+      material.map = null
+      material.bumpMap = null
+      material.bumpScale = 0
+      material.normalMap = loadedNormal
+      const ns = asset.normalScale ?? 0.16
+      material.normalScale.set(ns, ns)
+      if (loadedRoughness) {
+        configureTexture(loadedRoughness, repeat, false)
+        material.roughnessMap = loadedRoughness
+      } else {
+        material.roughnessMap = null
+      }
+      material.color.set(asset.tintColor ?? asset.color)
       material.roughness = asset.roughness
       material.metalness = asset.metalness
     } else {

@@ -7,7 +7,13 @@ import type { SurfaceId } from '../types/decor'
 import { formatFileSize, processUploadedImage, UploadValidationError } from '../utils/imageUpload'
 import { UploadIcon } from './Icons'
 
-type UploadPurpose = 'surface' | 'furniture'
+type UploadPurpose = 'surface' | 'furniture' | 'decor'
+type DecorUploadTarget = 'tvWall' | 'artwork'
+
+const DECOR_UPLOAD_LABELS: Record<DecorUploadTarget, string> = {
+  tvWall: '客厅电视背景墙岩板区',
+  artwork: '客餐厅墙面装饰挂画',
+}
 
 export function Uploader() {
   const selected = useDecorStore((s) => s.selected)
@@ -16,11 +22,13 @@ export function Uploader() {
   const registerUpload = useDecorStore((s) => s.registerUpload)
   const applyUploadToSurface = useDecorStore((s) => s.applyUploadToSurface)
   const applyUploadToFurniture = useDecorStore((s) => s.applyUploadToFurniture)
+  const applyUploadToDecor = useDecorStore((s) => s.applyUploadToDecor)
   const showToast = useDecorStore((s) => s.showToast)
 
   const [purpose, setPurpose] = useState<UploadPurpose>('surface')
   const [targetSurface, setTargetSurface] = useState<SurfaceId>('wall')
   const [targetAnchorId, setTargetAnchorId] = useState<string>(ANCHORS[0].id)
+  const [targetDecor, setTargetDecor] = useState<DecorUploadTarget>('tvWall')
   const [dragging, setDragging] = useState(false)
   const [busy, setBusy] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
@@ -32,9 +40,12 @@ export function Uploader() {
     if (selected.kind === 'surface') {
       setPurpose('surface')
       setTargetSurface(selected.id)
-    } else {
+    } else if (selected.kind === 'furniture') {
       setPurpose('furniture')
       setTargetAnchorId(selected.anchorId)
+    } else if (selected.kind === 'decor' && (selected.id === 'tvWall' || selected.id === 'artwork')) {
+      setPurpose('decor')
+      setTargetDecor(selected.id)
     }
   }, [selected])
 
@@ -42,6 +53,9 @@ export function Uploader() {
     if (purpose === 'surface') {
       applyUploadToSurface(targetSurface, uploadId)
       showToast(`已将「${fileName}」用作${SURFACE_LABELS[targetSurface]}材料`, 'success')
+    } else if (purpose === 'decor') {
+      applyUploadToDecor(targetDecor, uploadId)
+      showToast(`已将「${fileName}」铺设到${DECOR_UPLOAD_LABELS[targetDecor]}`, 'success')
     } else {
       applyUploadToFurniture(targetAnchorId, uploadId)
       const anchor = getAnchorById(targetAnchorId)
@@ -100,7 +114,7 @@ export function Uploader() {
         <span className="section-head__meta">仅本次打开有效</span>
       </div>
 
-      <div className="uploader-mode-tabs" role="tablist" aria-label="图片用途">
+      <div className="uploader-mode-tabs uploader-mode-tabs--3" role="tablist" aria-label="图片用途">
         <button
           type="button"
           role="tab"
@@ -108,7 +122,16 @@ export function Uploader() {
           className={`uploader-mode-btn ${purpose === 'surface' ? 'is-active' : ''}`}
           onClick={() => setPurpose('surface')}
         >
-          用作材料
+          表面材料
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={purpose === 'decor'}
+          className={`uploader-mode-btn ${purpose === 'decor' ? 'is-active' : ''}`}
+          onClick={() => setPurpose('decor')}
+        >
+          电视墙/挂画
         </button>
         <button
           type="button"
@@ -117,7 +140,7 @@ export function Uploader() {
           className={`uploader-mode-btn ${purpose === 'furniture' ? 'is-active' : ''}`}
           onClick={() => setPurpose('furniture')}
         >
-          贴到家具
+          家具/盆栽
         </button>
       </div>
 
@@ -135,6 +158,16 @@ export function Uploader() {
                 {SURFACE_LABELS[surface]}
               </option>
             ))}
+          </select>
+        ) : purpose === 'decor' ? (
+          <select
+            aria-label="选择软硬装目标"
+            className="uploader-select"
+            value={targetDecor}
+            onChange={(e) => setTargetDecor(e.target.value as DecorUploadTarget)}
+          >
+            <option value="tvWall">{DECOR_UPLOAD_LABELS.tvWall}</option>
+            <option value="artwork">{DECOR_UPLOAD_LABELS.artwork}</option>
           </select>
         ) : (
           <select
