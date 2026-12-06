@@ -186,8 +186,14 @@ function matchDecorId(name: string): BuiltInDecorId | null {
   if (lower === 'wardrobebed2' || lower === 'wardrobebed2handles') return 'wardrobeBed2'
   if (
     lower === 'laundrycabinet' ||
+    lower === 'laundryhandles' ||
+    lower === 'laundrywasherbody' ||
+    lower === 'laundrywasherpanels' ||
     lower === 'laundrywasherrings' ||
-    lower === 'laundrywasherglass'
+    lower === 'laundrywasherglass' ||
+    lower === 'laundrysinktop' ||
+    lower === 'laundrysinkchrome' ||
+    lower === 'laundryled'
   ) {
     return 'laundryCabinet'
   }
@@ -993,11 +999,53 @@ export function Room() {
             if (m) m.side = THREE.DoubleSide
           }
         }
-        if (/coveled|accentled|led_warm/i.test(node.name)) {
+        if (/coveled|accentled|laundryled|led_warm/i.test(node.name)) {
           const mats = Array.isArray(node.material) ? node.material : [node.material]
           for (const m of mats) {
             if (m instanceof THREE.MeshStandardMaterial) {
               m.toneMapped = false
+            }
+          }
+        }
+        // 精细质感标定：断桥铝系统窗框、阳台洗烘机烤漆机身、拉丝镀铬滚筒门圈、深色视窗玻璃与鹅颈龙头
+        {
+          const nLow = node.name.trim().toLowerCase()
+          const mats = Array.isArray(node.material) ? node.material : [node.material]
+          for (const m of mats) {
+            if (!(m instanceof THREE.MeshStandardMaterial)) continue
+            if (nLow === 'windowframes') {
+              m.color.set('#302d2a')
+              m.roughness = 0.34
+              m.metalness = 0.72
+              m.envMapIntensity = 0.85
+            } else if (nLow === 'windowglass') {
+              m.color.set('#f4f9fd')
+              m.transparent = true
+              m.opacity = 0.14
+              m.roughness = 0.06
+              m.metalness = 0.08
+              m.envMapIntensity = 0.42
+              m.depthWrite = false
+            } else if (nLow === 'laundrywasherbody') {
+              m.color.set('#f2f0ec')
+              m.roughness = 0.28
+              m.metalness = 0.08
+              m.envMapIntensity = 0.65
+            } else if (nLow === 'laundrywasherpanels') {
+              m.color.set('#1c1e22')
+              m.roughness = 0.14
+              m.metalness = 0.14
+              m.envMapIntensity = 0.95
+            } else if (nLow === 'laundrywasherrings' || nLow === 'laundrysinkchrome') {
+              m.color.set('#d5d8dc')
+              m.roughness = 0.22
+              m.metalness = 0.88
+              m.envMapIntensity = 1.05
+            } else if (nLow === 'laundrywasherglass') {
+              m.color.set('#14171b')
+              m.roughness = 0.08
+              m.metalness = 0.18
+              m.envMapIntensity = 1.25
             }
           }
         }
@@ -1124,17 +1172,20 @@ export function Room() {
         lower !== 'coveleds' &&
         lower !== 'tvaccentleds' &&
         lower !== 'masterheadboardled' &&
-        lower !== 'kitchenaccentleds'
+        lower !== 'kitchenaccentleds' &&
+        lower !== 'laundryled'
       ) {
         return
       }
       const isTvLed = lower === 'tvaccentleds'
       const isMasterLed = lower === 'masterheadboardled'
       const isKitLed = lower === 'kitchenaccentleds'
+      const isLaundryLed = lower === 'laundryled'
       const hidden =
         (isTvLed && Boolean(hiddenDecor.tvWall)) ||
         (isMasterLed && Boolean(hiddenDecor.masterHeadboard)) ||
-        (isKitLed && Boolean(hiddenDecor.kitchenCabinets))
+        (isKitLed && Boolean(hiddenDecor.kitchenCabinets)) ||
+        (isLaundryLed && Boolean(hiddenDecor.laundryCabinet))
       node.visible = !hidden
 
       const on =
@@ -1159,6 +1210,7 @@ export function Room() {
     decorFinish.tvWallLedOn,
     glbRoom,
     hiddenDecor.kitchenCabinets,
+    hiddenDecor.laundryCabinet,
     hiddenDecor.masterHeadboard,
     hiddenDecor.tvWall,
   ])

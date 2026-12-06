@@ -15,9 +15,11 @@ import {
 
 const QUICK_VIEWS: Array<{ id: CameraPresetId; label: string }> = [
   { id: 'living', label: '客餐厅' },
-  { id: 'southView', label: '南向大横厅' },
+  { id: 'southView', label: '大横厅' },
+  { id: 'balcony', label: '阳台' },
   { id: 'master', label: '主卧' },
-  { id: 'overview', label: '全屋鸟瞰' },
+  { id: 'bedrooms', label: '次卧' },
+  { id: 'overview', label: '鸟瞰' },
   { id: 'top', label: '平面图' },
 ]
 

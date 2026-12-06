@@ -420,7 +420,7 @@ def add_rumpled_duvet(name, width, length, base_z, mat, col, fold_mat=None):
             edge_foot = max(0.0, -v - 0.78) / 0.22
             drop_z = (edge_x ** 1.8) * 0.20 + (edge_foot ** 1.8) * 0.16
 
-            x = u * (half_w + 0.06)
+            x = u * (half_w + 0.015)
             y = v * half_l - 0.28
             loft = 0.085 * math.cos(u * math.pi * 0.45) * math.cos(v * math.pi * 0.42)
             rumple = (
@@ -832,27 +832,27 @@ def build_cabinet_walnut_credenza(col):
 
 def add_bedside_nightstands(col, bed_w, bed_l, m_wood, m_lamp_shade, m_brass, m_accent):
     for side in (-1, 1):
-        nx = side * (bed_w / 2.0 + 0.27)
-        ny = bed_l / 2.0 - 0.23
-        add_bevel_box("Nightstand", (0.44, 0.38, 0.42), (nx, ny, 0.27), bevel=0.012, mat=m_wood, col=col)
-        add_bevel_box("NSDrawer", (0.39, 0.016, 0.16), (nx, ny - 0.192, 0.34), bevel=0.004, mat=m_wood, col=col)
-        add_cylinder("NSPull", 0.006, 0.006, 0.09, (nx, ny - 0.206, 0.35), rot=(0, math.pi / 2.0, 0), mat=m_brass, col=col)
-        for lx in (-0.16, 0.16):
-            for ly in (-0.13, 0.13):
+        nx = side * (bed_w / 2.0 + 0.24)
+        ny = bed_l / 2.0 - 0.22
+        add_bevel_box("Nightstand", (0.40, 0.36, 0.42), (nx, ny, 0.27), bevel=0.012, mat=m_wood, col=col)
+        add_bevel_box("NSDrawer", (0.35, 0.016, 0.16), (nx, ny - 0.182, 0.34), bevel=0.004, mat=m_wood, col=col)
+        add_cylinder("NSPull", 0.006, 0.006, 0.09, (nx, ny - 0.196, 0.35), rot=(0, math.pi / 2.0, 0), mat=m_brass, col=col)
+        for lx in (-0.14, 0.14):
+            for ly in (-0.12, 0.12):
                 add_cylinder("NSLeg", 0.011, 0.014, 0.08, (nx + lx, ny + ly, 0.04), mat=m_wood, col=col)
         add_lathe_vessel(
             "NSLampBase",
-            [(0.054, 0.0), (0.048, 0.03), (0.019, 0.11), (0.016, 0.20)],
-            (nx, ny + 0.03, 0.48), segs=24, mat=m_brass, col=col,
+            [(0.052, 0.0), (0.046, 0.03), (0.018, 0.11), (0.015, 0.20)],
+            (nx, ny + 0.02, 0.48), segs=24, mat=m_brass, col=col,
         )
-        add_cylinder("LampShade", 0.115, 0.085, 0.17, (nx, ny + 0.03, 0.71), segs=32, bevel=0.007, mat=m_lamp_shade, col=col)
+        add_cylinder("LampShade", 0.11, 0.082, 0.165, (nx, ny + 0.02, 0.705), segs=32, bevel=0.007, mat=m_lamp_shade, col=col)
         if side < 0:
-            add_bevel_box("BedsideBook", (0.18, 0.13, 0.022), (nx + 0.03, ny - 0.09, 0.491), rot=(0, 0, 0.22), bevel=0.003, mat=m_accent, col=col)
+            add_bevel_box("BedsideBook", (0.17, 0.12, 0.022), (nx + 0.02, ny - 0.08, 0.491), rot=(0, 0, 0.22), bevel=0.003, mat=m_accent, col=col)
 
 
 def build_bed_nordic_oak(col):
-    """主卧标准 1.8m 实木软包大床（床架 188 × 208cm，含双 44cm 床头柜总宽 282cm）"""
-    w, l = 1.88, 2.08
+    """主卧标准 1.8m 实木软包大床（利落齐边床架 186 × 202cm，配双 40cm 床头柜总宽 270cm，留足 75cm 衣柜通道）"""
+    w, l = 1.86, 2.02
     m_wood = make_mat("Wood", (0.70, 0.54, 0.37, 1.0), roughness=0.46)
     m_fab_sheet = make_mat("Fabric", (0.96, 0.94, 0.90, 1.0), roughness=0.90)
     m_fab_duvet = make_mat("Fabric_Duvet", (0.86, 0.82, 0.75, 1.0), roughness=0.90)
@@ -885,8 +885,8 @@ def build_bed_nordic_oak(col):
 
 
 def build_bed_cloud_fabric(col):
-    """奶油全软包悬浮大床（标准 1.8m 床架 188 × 208cm，含双床头柜总宽 282cm）"""
-    w, l = 1.88, 2.08
+    """奶油全软包悬浮大床（利落 1.8m 床架 186 × 202cm，配双 40cm 床头柜总宽 270cm）"""
+    w, l = 1.86, 2.02
     m_body = make_mat("Body", (0.28, 0.26, 0.24, 1.0), roughness=0.78)
     m_fab = make_mat("Fabric", (0.92, 0.89, 0.85, 1.0), roughness=0.92)
     m_fab_blue = make_mat("Fabric_Duvet", (0.48, 0.56, 0.60, 1.0), roughness=0.90)
@@ -938,6 +938,37 @@ def build_bed_guest_150(col):
         add_cloth_inflated_pillow(f"GuestSham_{idx}", 0.52, 0.17, 0.44, (px, l / 2 - 0.26, 0.73), rot=(0.24, 0, 0), mat=m_fab_duvet, col=col, pressure=3.2)
         add_cloth_inflated_pillow(f"GuestPillow_{idx}", 0.54, 0.16, 0.36, (px, l / 2 - 0.44, 0.67), rot=(0.54, 0, 0.04 * (1 if idx else -1)), mat=m_fab_sheet, col=col, pressure=3.1)
     add_cloth_inflated_pillow("GuestLumbar", 0.44, 0.12, 0.22, (0.0, l / 2 - 0.55, 0.64), rot=(0.40, 0, 0), mat=m_accent, col=col, pressure=2.7)
+
+
+def build_bed_guest_135(col):
+    """次卧2标准 1.35m 现代原木布艺床（精准外径 138 × 198 × 98cm，适配 8.3㎡ 次卧，留足 78cm 衣柜走道与 1.3m 入口空间）"""
+    w, l = 1.38, 1.98
+    m_wood = make_mat("Wood", (0.72, 0.57, 0.41, 1.0), roughness=0.52)
+    m_fab_sheet = make_mat("Fabric", (0.95, 0.93, 0.89, 1.0), roughness=0.94)
+    m_fab_duvet = make_mat("Fabric_Duvet", (0.83, 0.79, 0.73, 1.0), roughness=0.94)
+    m_fab_head = make_mat("Fabric_Head", (0.88, 0.85, 0.79, 1.0), roughness=0.94)
+    m_accent = make_mat("Fabric_Accent", (0.50, 0.57, 0.61, 1.0), roughness=0.94)
+
+    add_bevel_box("BedFrame", (w, l, 0.19), (0, 0, 0.235), bevel=0.020, mat=m_wood, col=col)
+    for lx, ly in ((-w / 2 + 0.07, -l / 2 + 0.08), (w / 2 - 0.07, -l / 2 + 0.08), (-w / 2 + 0.07, l / 2 - 0.08), (w / 2 - 0.07, l / 2 - 0.08)):
+        add_cylinder("Leg", 0.016, 0.024, 0.15, (lx, ly, 0.075), mat=m_wood, col=col)
+    add_bevel_box("HeadboardWood", (w + 0.02, 0.062, 0.84), (0, l / 2 - 0.032, 0.63), bevel=0.015, mat=m_wood, col=col)
+    add_plush_cushion(
+        "HeadPad_Center", (w - 0.10, 0.105, 0.48), (0.0, l / 2 - 0.095, 0.71),
+        rot=(0.06, 0, 0), mat=m_fab_head, col=col, puff=0.022, dimple=0.006, wrinkle=0.005, subsurf=1, seed=2.2,
+    )
+
+    add_bevel_box("Mattress", (w - 0.06, l - 0.12, 0.21), (0, -0.02, 0.42), bevel=0.048, mat=m_fab_sheet, col=col, subsurf=1)
+    add_rumpled_duvet("Guest135Duvet", w - 0.06, l * 0.65, 0.555, m_fab_duvet, col, fold_mat=m_fab_sheet)
+    add_plush_cushion(
+        "BedRunner", (w - 0.14, 0.34, 0.045), (0.0, -l * 0.27, 0.635),
+        mat=m_accent, col=col, puff=0.010, dimple=0.0, wrinkle=0.005, subsurf=1, seed=6.4,
+    )
+
+    for idx, px in enumerate((-w * 0.22, w * 0.22)):
+        add_cloth_inflated_pillow(f"G135Sham_{idx}", 0.46, 0.16, 0.42, (px, l / 2 - 0.25, 0.72), rot=(0.24, 0, 0), mat=m_fab_duvet, col=col, pressure=3.1)
+        add_cloth_inflated_pillow(f"G135Pillow_{idx}", 0.48, 0.15, 0.34, (px, l / 2 - 0.43, 0.66), rot=(0.54, 0, 0.04 * (1 if idx else -1)), mat=m_fab_sheet, col=col, pressure=3.0)
+    add_cloth_inflated_pillow("G135Lumbar", 0.40, 0.12, 0.21, (0.0, l / 2 - 0.54, 0.63), rot=(0.40, 0, 0), mat=m_accent, col=col, pressure=2.6)
 
 
 def bake_furniture_cycles_ao(col):
@@ -1079,6 +1110,7 @@ FURNITURE_BUILDERS = [
     ("bed-nordic-oak", build_bed_nordic_oak),
     ("bed-cloud-fabric", build_bed_cloud_fabric),
     ("bed-guest-150", build_bed_guest_150),
+    ("bed-guest-135", build_bed_guest_135),
     ("plant-terracotta-tree", build_plant_terracotta_tree),
     ("plant-caladium-pot", build_plant_caladium_pot),
     ("plant-succulent-ceramic", build_plant_succulent_ceramic),

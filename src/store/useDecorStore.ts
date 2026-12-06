@@ -1498,7 +1498,7 @@ export const useDecorStore = create<DecorStoreState>()(
       },
     }),
     {
-      name: 'home-decor-3d:v7-individual',
+      name: 'home-decor-3d:v8-precision',
       storage: createJSONStorage(() => localStorage),
       partialize: (state): PersistedSlice => ({
         surfaceMaterial: state.surfaceMaterial,
