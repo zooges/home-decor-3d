@@ -1,6 +1,6 @@
 """
 栖室 (home-decor-3d) — 高精度 1:1 真实户型精装 Blender 建模与 Draco 导出脚本
-依据户型图 IMG_8898.jpg（10.13m × 11.67m，层高 2.80m，单位：米）
+依据户型图 IMG_8898.jpg（10.13m × 11.67m，毛坯层高 2.90m，单位：米）
 
 包含全屋精装要素：
 - 可替换表面（严格命名）：Wall、Floor、BedroomFloor、WetFloor、Ceiling
@@ -22,7 +22,7 @@ from mathutils import Vector, Matrix, Euler
 
 WIDTH = 10.13
 DEPTH = 11.67
-FULL_HEIGHT = 2.80
+FULL_HEIGHT = 2.90
 CUTAWAY_HEIGHT = 1.38
 TILE_UNIT = 2.80
 
@@ -246,12 +246,12 @@ def build_walls_and_details(wall_height: float, is_full: bool, mats, arch_col):
             "ext",
             (0, 1),
             [
-                ("window", 0.68, 2.16, 0.72, 2.32, ""),
-                ("window", 3.22, 4.02, 1.15, 2.25, ""),
-                ("window", 5.02, 6.54, 0.72, 2.32, ""),
+                ("window", 0.68, 2.16, 0.72, 2.40, ""),
+                ("window", 3.22, 4.02, 1.15, 2.30, ""),
+                ("window", 5.02, 6.54, 0.72, 2.40, ""),
             ],
         ),
-        ("ext-east", 10.13, 2.37, 10.13, 11.67, 0.18, "ext", (-1, 0), [("window", 3.74, 4.50, 1.15, 2.25, "")]),
+        ("ext-east", 10.13, 2.37, 10.13, 11.67, 0.18, "ext", (-1, 0), [("window", 3.74, 4.50, 1.15, 2.30, "")]),
         (
             "ext-south",
             0.0,
@@ -262,8 +262,8 @@ def build_walls_and_details(wall_height: float, is_full: bool, mats, arch_col):
             "ext",
             (0, -1),
             [
-                ("window", 0.78, 6.56, 0.35, 2.52, "south_pano"),
-                ("window", 6.92, 9.88, 0.45, 2.48, "south_pano"),
+                ("window", 0.78, 6.56, 0.35, 2.62, "south_pano"),
+                ("window", 6.92, 9.88, 0.45, 2.58, "south_pano"),
             ],
         ),
         # 内隔墙
@@ -488,14 +488,14 @@ def build_ceiling_lighting(mats, arch_col):
     bm_brass = bmesh.new()
 
     cove_strips = [
-        (0.09, 1.96, 0.34, 10.12, 2.66, 2.80),
-        (6.38, 6.48, 6.62, 10.12, 2.66, 2.80),
-        (2.96, 5.44, 5.83, 5.68, 2.66, 2.80),
-        (0.34, 1.96, 0.39, 10.12, 2.71, 2.80),
-        (6.33, 6.48, 6.38, 10.12, 2.71, 2.80),
-        (7.80, 7.68, 10.04, 7.92, 2.66, 2.80),
-        (9.80, 7.92, 10.04, 11.58, 2.66, 2.80),
-        (6.77, 7.92, 7.01, 11.58, 2.66, 2.80),
+        (0.09, 1.96, 0.34, 10.12, 2.76, 2.90),
+        (6.38, 6.48, 6.62, 10.12, 2.76, 2.90),
+        (2.96, 5.44, 5.83, 5.68, 2.76, 2.90),
+        (0.34, 1.96, 0.39, 10.12, 2.81, 2.90),
+        (6.33, 6.48, 6.38, 10.12, 2.81, 2.90),
+        (7.80, 7.68, 10.04, 7.92, 2.76, 2.90),
+        (9.80, 7.92, 10.04, 11.58, 2.76, 2.90),
+        (6.77, 7.92, 7.01, 11.58, 2.76, 2.90),
     ]
     for x1, z1, x2, z2, h0, h1 in cove_strips:
         p1 = bp_to_bl(x1, z2, h0)
@@ -504,9 +504,9 @@ def build_ceiling_lighting(mats, arch_col):
 
     # 隐藏暖光 LED 灯带（客厅东西侧 + 主卧床头侧）
     led_strips = [
-        (0.39, 5.80, 0.42, 9.95, 2.725, 2.745),
-        (6.30, 6.60, 6.33, 9.95, 2.725, 2.745),
-        (9.76, 8.05, 9.80, 11.40, 2.725, 2.745),
+        (0.39, 5.80, 0.42, 9.95, 2.825, 2.845),
+        (6.30, 6.60, 6.33, 9.95, 2.825, 2.845),
+        (9.76, 8.05, 9.80, 11.40, 2.825, 2.845),
     ]
     for x1, z1, x2, z2, h0, h1 in led_strips:
         p1 = bp_to_bl(x1, z2, h0)
@@ -521,14 +521,14 @@ def build_ceiling_lighting(mats, arch_col):
         (8.6, 8.6), (8.6, 10.4),             # 主卧
     ]
     for dx, dz in downlight_pts:
-        c = bp_to_bl(dx, dz, 2.792)
+        c = bp_to_bl(dx, dz, 2.892)
         bmesh.ops.create_cone(bm_bezel, cap_ends=True, cap_tris=False, segments=20, radius1=0.048, radius2=0.048, depth=0.012, matrix=Matrix.Translation(c))
-        bmesh.ops.create_cone(bm_led, cap_ends=True, cap_tris=False, segments=16, radius1=0.032, radius2=0.032, depth=0.006, matrix=Matrix.Translation((c.x, c.y, 2.783)))
+        bmesh.ops.create_cone(bm_led, cap_ends=True, cap_tris=False, segments=16, radius1=0.032, radius2=0.032, depth=0.006, matrix=Matrix.Translation((c.x, c.y, 2.883)))
 
     # 南向阳台与主卧暗藏窗帘盒（遮蔽窗帘轨，提升真实精装细节）
     for cx0, cx1 in ((0.76, 6.58), (6.82, 9.98)):
-        q1, q2 = bp_to_bl(cx0, 11.30, 2.66), bp_to_bl(cx1, 11.18, 2.80)
-        add_box_mesh(bm_cove, q1.x, q1.y, 2.66, q2.x, q2.y, 2.80, bevel_width=0.004)
+        q1, q2 = bp_to_bl(cx0, 11.30, 2.76), bp_to_bl(cx1, 11.18, 2.90)
+        add_box_mesh(bm_cove, q1.x, q1.y, 2.76, q2.x, q2.y, 2.90, bevel_width=0.004)
 
     finalize_bmesh_object("CeilingCoves", bm_cove, mats["baseboard"], arch_col)
     finalize_bmesh_object("CoveLEDs", bm_led, mats["led_warm"], arch_col)
@@ -552,7 +552,7 @@ def build_wardrobes_and_staging(is_full: bool, mats, fix_col):
     bm_washer = bmesh.new()
     bm_washer_glass = bmesh.new()
 
-    wh = 2.64 if is_full else 1.32
+    wh = 2.74 if is_full else 1.32
 
     # 1. 全屋三间卧室一门到顶通顶定制衣柜（含精致门缝与长条拉手）
     def add_wardrobe_run(x1, z1, x2, z2, doors, handle_face):
@@ -636,14 +636,14 @@ def build_wardrobes_and_staging(is_full: bool, mats, fix_col):
                         loop[uv_layer].uv = uv
                 prev_bot, prev_top = v_bot, v_top
 
-        # 阳台两侧棉麻布帘 + 居中柔光透光纱帘
-        add_pleated_curtain(bm_curtain, 0.80, 1.55, 11.40, 0.02, 2.66, 7, 0.048)
-        add_pleated_curtain(bm_curtain, 5.75, 6.52, 11.40, 0.02, 2.66, 7, 0.048)
-        add_pleated_curtain(bm_sheer, 1.48, 5.82, 11.48, 0.03, 2.66, 22, 0.022)
+        # 阳台两侧棉麻布帘 + 居中柔光透光纱帘（齐平 2.76m 窗帘盒底）
+        add_pleated_curtain(bm_curtain, 0.80, 1.55, 11.40, 0.02, 2.76, 7, 0.048)
+        add_pleated_curtain(bm_curtain, 5.75, 6.52, 11.40, 0.02, 2.76, 7, 0.048)
+        add_pleated_curtain(bm_sheer, 1.48, 5.82, 11.48, 0.03, 2.76, 22, 0.022)
         # 主卧两侧暖灰遮光布帘 + 居中白纱帘
-        add_pleated_curtain(bm_curtain, 6.86, 7.42, 11.40, 0.02, 2.66, 5, 0.045)
-        add_pleated_curtain(bm_curtain, 9.38, 9.94, 11.40, 0.02, 2.66, 5, 0.045)
-        add_pleated_curtain(bm_sheer, 7.38, 9.42, 11.48, 0.03, 2.66, 12, 0.02)
+        add_pleated_curtain(bm_curtain, 6.86, 7.42, 11.40, 0.02, 2.76, 5, 0.045)
+        add_pleated_curtain(bm_curtain, 9.38, 9.94, 11.40, 0.02, 2.76, 5, 0.045)
+        add_pleated_curtain(bm_sheer, 7.38, 9.42, 11.48, 0.03, 2.76, 12, 0.02)
 
     # 5. 水吧柜面实拍花艺摆件（落地大型盆栽升级为独立可拖拽/换款/缩放的 3D 家具锚点）
     import_polyhaven_prop("potted_plant_04", fix_col, 0.92, 0.31, 8.68, 0.855, 0.2)
@@ -681,19 +681,19 @@ def build_wardrobes_and_staging(is_full: bool, mats, fix_col):
             bmesh.ops.create_cone(bm_handle, cap_ends=True, cap_tris=False, segments=10, radius1=0.014, radius2=0.016, depth=0.42, matrix=Matrix.Translation((sc_p.x + math.cos(a) * 0.14, sc_p.y + math.sin(a) * 0.14, 0.21)))
 
     if is_full:
-        # 客厅电视背景墙两侧建筑感实木竖格栅 + 隐藏垂直洗墙暖光灯带 (位于东侧电视墙 bpX ≈ 6.60)
+        # 客厅电视背景墙两侧建筑感实木竖格栅 + 隐藏垂直洗墙暖光灯带 (位于东侧电视墙 bpX ≈ 6.60，适配 2.90m 毛坯层高)
         for z_run in ((6.66, 7.16), (9.40, 9.94)):
             z_cur = z_run[0]
             while z_cur < z_run[1] - 0.02:
-                sl1, sl2 = bp_to_bl(6.585, z_cur + 0.030, 0.08), bp_to_bl(6.625, z_cur, 2.65)
-                add_box_mesh(bm_feature_slats, sl1.x, sl1.y, 0.08, sl2.x, sl2.y, 2.65, bevel_width=0.003)
+                sl1, sl2 = bp_to_bl(6.585, z_cur + 0.030, 0.08), bp_to_bl(6.625, z_cur, 2.75)
+                add_box_mesh(bm_feature_slats, sl1.x, sl1.y, 0.08, sl2.x, sl2.y, 2.75, bevel_width=0.003)
                 z_cur += 0.052
         # 电视背景墙居中独立岩板/饰面板（单独命名 TvFeaturePanel，可在网页中点击查看尺寸并独立换材与贴图！）
-        tvp1, tvp2 = bp_to_bl(6.592, 9.36, 0.08), bp_to_bl(6.628, 7.20, 2.65)
-        add_box_mesh(bm_tv_panel, tvp1.x, tvp1.y, 0.08, tvp2.x, tvp2.y, 2.65, bevel_width=0.006)
+        tvp1, tvp2 = bp_to_bl(6.592, 9.36, 0.08), bp_to_bl(6.628, 7.20, 2.75)
+        add_box_mesh(bm_tv_panel, tvp1.x, tvp1.y, 0.08, tvp2.x, tvp2.y, 2.75, bevel_width=0.006)
         for lz in (7.185, 9.375):
-            la1, la2 = bp_to_bl(6.598, lz + 0.012, 0.16), bp_to_bl(6.615, lz - 0.012, 2.60)
-            add_box_mesh(bm_accent_led, la1.x, la1.y, 0.16, la2.x, la2.y, 2.60)
+            la1, la2 = bp_to_bl(6.598, lz + 0.012, 0.16), bp_to_bl(6.615, lz - 0.012, 2.70)
+            add_box_mesh(bm_accent_led, la1.x, la1.y, 0.16, la2.x, la2.y, 2.70)
 
         # 主卧床头东墙半高实木格栅护墙板 + 顶槽横向隐藏暖光灯带 (bpX ≈ 9.99)
         z_cur = 8.02
@@ -707,8 +707,8 @@ def build_wardrobes_and_staging(is_full: bool, mats, fix_col):
         # 厨房西墙灶台上抽油烟机 + 吊柜底面暖光操作灯带
         rh1, rh2 = bp_to_bl(0.10, 1.56, 1.52), bp_to_bl(0.56, 0.86, 1.72)
         add_box_mesh(bm_washer_glass, rh1.x, rh1.y, 1.52, rh2.x, rh2.y, 1.72, bevel_width=0.008)
-        rh3, rh4 = bp_to_bl(0.10, 1.38, 1.72), bp_to_bl(0.36, 1.04, 2.80)
-        add_box_mesh(bm_washer_glass, rh3.x, rh3.y, 1.72, rh4.x, rh4.y, 2.80, bevel_width=0.005)
+        rh3, rh4 = bp_to_bl(0.10, 1.38, 1.72), bp_to_bl(0.36, 1.04, 2.90)
+        add_box_mesh(bm_washer_glass, rh3.x, rh3.y, 1.72, rh4.x, rh4.y, 2.90, bevel_width=0.005)
         for sx0, sx1 in ((0.14, 0.80), (2.16, 2.80)):
             kl1, kl2 = bp_to_bl(sx0, 0.28, 1.545), bp_to_bl(sx1, 0.24, 1.56)
             add_box_mesh(bm_accent_led, kl1.x, kl1.y, 1.545, kl2.x, kl2.y, 1.56)

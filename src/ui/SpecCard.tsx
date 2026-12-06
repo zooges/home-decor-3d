@@ -24,11 +24,11 @@ import type { BuiltInDecorId, CeilingLightStyle, SurfaceId } from '../types/deco
 import { CloseIcon, UploadIcon, VrEyeIcon } from './Icons'
 
 const SURFACE_AREA_ESTIMATES: Record<SurfaceId, { area: string; note: string }> = {
-  wall: { area: '约 242 ㎡（扣门窗洞口）', note: '全屋内外墙净涂刷面积，建议含 8% 涂料损耗' },
-  floor: { area: '45.0 ㎡（含客厅/餐厅/玄关/过道）', note: '建议大板地砖/木地板按约 48.6 ㎡ 备料' },
+  wall: { area: '约 251 ㎡（按 2.90m 毛坯层高扣门窗）', note: '全屋内外墙净涂刷面积，建议含 8% 涂料损耗' },
+  floor: { area: '45.0 ㎡（含客厅/餐厅/玄关/过道）', note: '建议大板地砖/木地板按约 48.6 ㎡ 备料；铺地暖/找平约占层高 6~8 cm' },
   bedroomFloor: { area: '32.1 ㎡（主卧 15.2 + 次卧1 8.6 + 次卧2 8.3）', note: '建议实木/人字拼地板按约 34.7 ㎡ 备料' },
   wetFloor: { area: '24.1 ㎡（阳台 10.3 + 厨房 5.6 + 主卫 5.2 + 客卫 3.0）', note: '建议防滑地砖按约 26.0 ㎡ 备料' },
-  ceiling: { area: '101.2 ㎡（净高 2.80 m）', note: '客餐厅边吊内嵌暖光灯槽，局部净高 2.66 m' },
+  ceiling: { area: '101.2 ㎡（毛坯净高 2.90 m）', note: '毛坯楼板净高 2.90 m；客餐厅与主卧边吊下挂 14 cm（局部净高 2.76 m），若加地暖找平完工净高约 2.74~2.82 m' },
 }
 
 const CEILING_STYLE_LABELS: Record<CeilingLightStyle, string> = {
@@ -310,12 +310,12 @@ export function SpecCard() {
             </span>
           </div>
           <div className="spec-cell">
-            <span className="spec-cell__label">室内净层高</span>
+            <span className="spec-cell__label">毛坯层高</span>
             <span className="spec-cell__val">{APARTMENT_DIMENSIONS.height.toFixed(2)} m</span>
           </div>
         </div>
         <p className="spec-card__note">
-          点击 3D 画面中任意房间地板、墙面、电视墙、盆栽、家具、窗帘、地毯或挂画，均可查看具体参数并实时编辑。
+          按毛坯净高 2.90m 1:1 建模（含边吊局部 2.76m）。点击 3D 画面中任意房间地板、墙面、电视墙、盆栽、家具、窗帘、地毯或挂画，均可查看具体参数并实时编辑。
         </p>
       </section>
     )
@@ -374,7 +374,7 @@ export function SpecCard() {
               </span>
             </div>
             <div className="spec-cell">
-              <span className="spec-cell__label">层高 / 周长</span>
+              <span className="spec-cell__label">毛坯层高 / 周长</span>
               <span className="spec-cell__val">
                 {room.heightM.toFixed(2)} m / {room.perimeterM.toFixed(1)} m
               </span>
@@ -590,7 +590,7 @@ export function FloatingSpecPill({
     const room = selected.roomId ? getRoomById(selected.roomId) : undefined
     if (room) {
       title = `${room.name}（${room.areaSqm}㎡）`
-      summary = `${room.widthM.toFixed(2)}×${room.depthM.toFixed(2)}m · 层高 2.80m · ${room.orientation}`
+      summary = `${room.widthM.toFixed(2)}×${room.depthM.toFixed(2)}m · 毛坯层高 2.90m · ${room.orientation}`
     } else if (selected.kind === 'surface') {
       title = SURFACE_LABELS[selected.id]
       summary = SURFACE_AREA_ESTIMATES[selected.id].area

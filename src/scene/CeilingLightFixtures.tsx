@@ -6,7 +6,7 @@ import { useDecorStore } from '../store/useDecorStore'
 import { kelvinToHex } from '../utils/colorTemp'
 import { popPointerCursor, pushPointerCursor } from './cursorManager'
 
-const CEILING_Y = 2.8
+const CEILING_Y = 2.9
 
 function useFixtureMaterials(kelvin: number, isOn: boolean, brightness: number) {
   return useMemo(() => {
@@ -70,14 +70,14 @@ function LinearBrassFixtures({
           <boxGeometry args={[0.92, 0.036, 0.07]} />
         </mesh>
         {[-0.42, 0.42].map((dx) => (
-          <mesh key={dx} position={[dx, 2.41, 0]} material={matteBlack}>
-            <cylinderGeometry args={[0.004, 0.004, 0.74, 8]} />
+          <mesh key={dx} position={[dx, 2.48, 0]} material={matteBlack}>
+            <cylinderGeometry args={[0.004, 0.004, 0.80, 8]} />
           </mesh>
         ))}
-        <mesh position={[0, 2.03, 0]} material={brass}>
+        <mesh position={[0, 2.08, 0]} material={brass}>
           <boxGeometry args={[1.22, 0.032, 0.038]} />
         </mesh>
-        <mesh position={[0, 2.012, 0]} material={diffuser}>
+        <mesh position={[0, 2.062, 0]} material={diffuser}>
           <boxGeometry args={[1.16, 0.012, 0.024]} />
         </mesh>
       </group>
@@ -138,14 +138,14 @@ function RingHaloFixtures({
         {[0, 2.09, 4.18].map((a) => (
           <mesh
             key={a}
-            position={[Math.cos(a) * 0.42, 2.60, Math.sin(a) * 0.42]}
+            position={[Math.cos(a) * 0.42, 2.70, Math.sin(a) * 0.42]}
             material={matteBlack}
           >
             <cylinderGeometry args={[0.003, 0.003, 0.36, 6]} />
           </mesh>
         ))}
         {/* 上层大光环 */}
-        <group position={[0, 2.46, 0]} rotation={[0.05, 0, -0.04]}>
+        <group position={[0, 2.54, 0]} rotation={[0.05, 0, -0.04]}>
           <mesh rotation={[Math.PI / 2, 0, 0]} material={brass}>
             <torusGeometry args={[0.56, 0.018, 16, 64]} />
           </mesh>
@@ -154,7 +154,7 @@ function RingHaloFixtures({
           </mesh>
         </group>
         {/* 下层错位小光环 */}
-        <group position={[0.14, 2.33, -0.10]} rotation={[-0.08, 0, 0.06]}>
+        <group position={[0.14, 2.40, -0.10]} rotation={[-0.08, 0, 0.06]}>
           <mesh rotation={[Math.PI / 2, 0, 0]} material={brass}>
             <torusGeometry args={[0.36, 0.016, 16, 56]} />
           </mesh>
@@ -172,16 +172,16 @@ function RingHaloFixtures({
         {[0, 2.09, 4.18].map((a) => (
           <mesh
             key={a}
-            position={[Math.cos(a) * 0.38, 2.42, Math.sin(a) * 0.38]}
+            position={[Math.cos(a) * 0.38, 2.49, Math.sin(a) * 0.38]}
             material={matteBlack}
           >
-            <cylinderGeometry args={[0.003, 0.003, 0.72, 6]} />
+            <cylinderGeometry args={[0.003, 0.003, 0.78, 6]} />
           </mesh>
         ))}
-        <mesh position={[0, 2.06, 0]} rotation={[Math.PI / 2, 0, 0]} material={brass}>
+        <mesh position={[0, 2.10, 0]} rotation={[Math.PI / 2, 0, 0]} material={brass}>
           <torusGeometry args={[0.42, 0.016, 16, 56]} />
         </mesh>
-        <mesh position={[0, 2.046, 0]} rotation={[Math.PI / 2, 0, 0]} material={diffuser}>
+        <mesh position={[0, 2.086, 0]} rotation={[Math.PI / 2, 0, 0]} material={diffuser}>
           <torusGeometry args={[0.416, 0.01, 12, 56]} />
         </mesh>
       </group>
@@ -191,10 +191,10 @@ function RingHaloFixtures({
         <mesh position={[0, CEILING_Y - 0.02, 0]} material={brass}>
           <cylinderGeometry args={[0.12, 0.12, 0.034, 24]} />
         </mesh>
-        <mesh position={[0, 2.58, 0]} rotation={[Math.PI / 2, 0, 0]} material={brass}>
+        <mesh position={[0, 2.66, 0]} rotation={[Math.PI / 2, 0, 0]} material={brass}>
           <torusGeometry args={[0.40, 0.016, 16, 56]} />
         </mesh>
-        <mesh position={[0, 2.566, 0]} rotation={[Math.PI / 2, 0, 0]} material={diffuser}>
+        <mesh position={[0, 2.646, 0]} rotation={[Math.PI / 2, 0, 0]} material={diffuser}>
           <torusGeometry args={[0.396, 0.01, 12, 56]} />
         </mesh>
       </group>
@@ -235,10 +235,10 @@ function MolecularGlobeFixtures({
         <mesh position={[0, CEILING_Y - 0.02, 0]} material={brass}>
           <cylinderGeometry args={[0.09, 0.09, 0.04, 24]} />
         </mesh>
-        <mesh position={[0, 2.58, 0]} material={brass}>
-          <cylinderGeometry args={[0.012, 0.012, 0.42, 12]} />
+        <mesh position={[0, 2.66, 0]} material={brass}>
+          <cylinderGeometry args={[0.012, 0.012, 0.44, 12]} />
         </mesh>
-        <mesh position={[0, 2.38, 0]} material={brass}>
+        <mesh position={[0, 2.44, 0]} material={brass}>
           <sphereGeometry args={[0.038, 16, 16]} />
         </mesh>
         {livingArms.map(([ax, ay, az, r], idx) => {
@@ -246,7 +246,7 @@ function MolecularGlobeFixtures({
           const dir = new THREE.Vector3(ax, ay, az).normalize()
           const quat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir)
           return (
-            <group key={idx} position={[0, 2.38, 0]}>
+            <group key={idx} position={[0, 2.44, 0]}>
               <mesh position={[ax * 0.5, ay * 0.5, az * 0.5]} quaternion={quat} material={brass}>
                 <cylinderGeometry args={[0.008, 0.008, len, 10]} />
               </mesh>
@@ -263,14 +263,14 @@ function MolecularGlobeFixtures({
         <mesh position={[0, CEILING_Y - 0.02, 0]} material={brass}>
           <cylinderGeometry args={[0.08, 0.08, 0.036, 20]} />
         </mesh>
-        <mesh position={[0, 2.43, 0]} material={brass}>
-          <cylinderGeometry args={[0.01, 0.01, 0.72, 10]} />
+        <mesh position={[0, 2.50, 0]} material={brass}>
+          <cylinderGeometry args={[0.01, 0.01, 0.76, 10]} />
         </mesh>
-        <mesh position={[0, 2.08, 0]} rotation={[0, 0, Math.PI / 2]} material={brass}>
+        <mesh position={[0, 2.12, 0]} rotation={[0, 0, Math.PI / 2]} material={brass}>
           <cylinderGeometry args={[0.011, 0.011, 1.18, 12]} />
         </mesh>
         {[-0.48, -0.16, 0.16, 0.48].map((gx, i) => (
-          <mesh key={gx} position={[gx, 2.08 + (i % 2 === 0 ? -0.075 : 0.075), 0]} material={milkGlass}>
+          <mesh key={gx} position={[gx, 2.12 + (i % 2 === 0 ? -0.075 : 0.075), 0]} material={milkGlass}>
             <sphereGeometry args={[0.082, 22, 22]} />
           </mesh>
         ))}
@@ -281,11 +281,11 @@ function MolecularGlobeFixtures({
         <mesh position={[0, CEILING_Y - 0.02, 0]} material={brass}>
           <cylinderGeometry args={[0.08, 0.08, 0.036, 20]} />
         </mesh>
-        <mesh position={[0, 2.63, 0]} material={brass}>
-          <cylinderGeometry args={[0.01, 0.01, 0.30, 10]} />
+        <mesh position={[0, 2.72, 0]} material={brass}>
+          <cylinderGeometry args={[0.01, 0.01, 0.32, 10]} />
         </mesh>
         {[0, 2.09, 4.18].map((a) => (
-          <group key={a} position={[0, 2.49, 0]}>
+          <group key={a} position={[0, 2.56, 0]}>
             <mesh
               position={[Math.cos(a) * 0.16, 0, Math.sin(a) * 0.16]}
               rotation={[0, -a, Math.PI / 2]}
@@ -356,13 +356,13 @@ function TrackMinimalFixtures({
         </mesh>
         {[-0.42, 0, 0.42].map((dx) => (
           <group key={dx} position={[dx, 0, 0]}>
-            <mesh position={[0, 2.44, 0]} material={matteBlack}>
-              <cylinderGeometry args={[0.003, 0.003, 0.68, 8]} />
+            <mesh position={[0, 2.49, 0]} material={matteBlack}>
+              <cylinderGeometry args={[0.003, 0.003, 0.78, 8]} />
             </mesh>
-            <mesh position={[0, 2.06, 0]} material={matteBlack}>
+            <mesh position={[0, 2.10, 0]} material={matteBlack}>
               <cylinderGeometry args={[0.024, 0.026, 0.14, 16]} />
             </mesh>
-            <mesh position={[0, 1.988, 0]} material={diffuser}>
+            <mesh position={[0, 2.028, 0]} material={diffuser}>
               <cylinderGeometry args={[0.021, 0.021, 0.01, 16]} />
             </mesh>
           </group>

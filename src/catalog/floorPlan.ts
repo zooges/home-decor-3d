@@ -5,18 +5,18 @@ import type { SurfaceId } from '../types/decor'
  * 建筑面积：约 136㎡（户型图各房间实测套内净使用面积合计 101.2㎡，按标准高层约 74.4% 得房率折合 136㎡ 三室两厅）
  * 方向：上北(-Z) 下南(+Z) 左西(-X) 右东(+X)
  * 总尺寸：宽 10.13m (2960+2870+1550+2750 = 6700+3430) × 深 11.67m (1890+1150+2340+4740+1550)
- * 室内净高：2.80m
+ * 毛坯层高：2.90m（结构净高，铺设地砖/地暖及局部吊顶后实装净高约 2.74~2.82m）
  */
 export const APARTMENT_AREA_SUMMARY = {
   grossSqm: 136,
   netSqm: 101.2,
   efficiencyPct: 74.4,
-  ceilingHeightM: 2.8,
+  ceilingHeightM: 2.9,
 } as const
 export const APARTMENT_DIMENSIONS = {
   width: 10.13,
   depth: 11.67,
-  height: 2.8,
+  height: 2.9,
   cutawayHeight: 1.38,
   tileUnit: 2.8,
 } as const
@@ -80,7 +80,7 @@ export const ROOM_SPECS: RoomSpec[] = [
     areaSqm: 34.7,
     widthM: 6.7,
     depthM: 4.74,
-    heightM: 2.8,
+    heightM: 2.9,
     perimeterM: 22.88,
     surface: 'floor',
     orientation: '南向宽景大横厅',
@@ -100,7 +100,7 @@ export const ROOM_SPECS: RoomSpec[] = [
     areaSqm: 10.3,
     widthM: 6.7,
     depthM: 1.55,
-    heightM: 2.8,
+    heightM: 2.9,
     perimeterM: 16.5,
     surface: 'wetFloor',
     orientation: '正南向全景落地窗',
@@ -116,7 +116,7 @@ export const ROOM_SPECS: RoomSpec[] = [
     areaSqm: 6.9,
     widthM: 2.96,
     depthM: 2.34,
-    heightM: 2.8,
+    heightM: 2.9,
     perimeterM: 10.6,
     surface: 'floor',
     orientation: '客餐厅南北通透',
@@ -132,7 +132,7 @@ export const ROOM_SPECS: RoomSpec[] = [
     areaSqm: 3.4,
     widthM: 2.96,
     depthM: 1.15,
-    heightM: 2.8,
+    heightM: 2.9,
     perimeterM: 8.22,
     surface: 'floor',
     orientation: '西侧入户动线',
@@ -148,7 +148,7 @@ export const ROOM_SPECS: RoomSpec[] = [
     areaSqm: 5.6,
     widthM: 2.96,
     depthM: 1.89,
-    heightM: 2.8,
+    heightM: 2.9,
     perimeterM: 9.7,
     surface: 'wetFloor',
     orientation: '北向明窗',
@@ -164,7 +164,7 @@ export const ROOM_SPECS: RoomSpec[] = [
     areaSqm: 15.2,
     widthM: 3.43,
     depthM: 4.06,
-    heightM: 2.8,
+    heightM: 2.9,
     perimeterM: 14.98,
     surface: 'bedroomFloor',
     orientation: '南向宽景飘窗',
@@ -183,7 +183,7 @@ export const ROOM_SPECS: RoomSpec[] = [
     areaSqm: 5.2,
     widthM: 2.33,
     depthM: 2.23,
-    heightM: 2.8,
+    heightM: 2.9,
     perimeterM: 9.12,
     surface: 'wetFloor',
     orientation: '东向明窗',
@@ -199,7 +199,7 @@ export const ROOM_SPECS: RoomSpec[] = [
     areaSqm: 8.6,
     widthM: 2.87,
     depthM: 3.02,
-    heightM: 2.8,
+    heightM: 2.9,
     perimeterM: 11.78,
     surface: 'bedroomFloor',
     orientation: '北向明窗',
@@ -215,7 +215,7 @@ export const ROOM_SPECS: RoomSpec[] = [
     areaSqm: 3.0,
     widthM: 1.55,
     depthM: 1.95,
-    heightM: 2.8,
+    heightM: 2.9,
     perimeterM: 7.0,
     surface: 'wetFloor',
     orientation: '北向明窗',
@@ -231,7 +231,7 @@ export const ROOM_SPECS: RoomSpec[] = [
     areaSqm: 8.3,
     widthM: 2.75,
     depthM: 3.02,
-    heightM: 2.8,
+    heightM: 2.9,
     perimeterM: 11.54,
     surface: 'bedroomFloor',
     orientation: '北向明窗',
@@ -371,11 +371,11 @@ export const APARTMENT_WALLS: WallSpec[] = [
     inwardNormal: [0, 1],
     openings: [
       // 次卧1 北窗
-      { type: 'window', start: 0.68, end: 2.16, bottom: 0.72, top: 2.32 },
+      { type: 'window', start: 0.68, end: 2.16, bottom: 0.72, top: 2.4 },
       // 客卫 北窗
-      { type: 'window', start: 3.22, end: 4.02, bottom: 1.15, top: 2.25 },
+      { type: 'window', start: 3.22, end: 4.02, bottom: 1.15, top: 2.3 },
       // 次卧2 北窗
-      { type: 'window', start: 5.02, end: 6.54, bottom: 0.72, top: 2.32 },
+      { type: 'window', start: 5.02, end: 6.54, bottom: 0.72, top: 2.4 },
     ],
   },
   {
@@ -389,7 +389,7 @@ export const APARTMENT_WALLS: WallSpec[] = [
     inwardNormal: [-1, 0],
     openings: [
       // 主卫 东侧采光窗
-      { type: 'window', start: 3.74, end: 4.5, bottom: 1.15, top: 2.25 },
+      { type: 'window', start: 3.74, end: 4.5, bottom: 1.15, top: 2.3 },
     ],
   },
   {
@@ -403,9 +403,9 @@ export const APARTMENT_WALLS: WallSpec[] = [
     inwardNormal: [0, -1],
     openings: [
       // 南向大阳台全景落地窗
-      { type: 'window', start: 0.78, end: 6.56, bottom: 0.35, top: 2.52, southPanoramic: true },
+      { type: 'window', start: 0.78, end: 6.56, bottom: 0.35, top: 2.62, southPanoramic: true },
       // 主卧南向宽景落地窗
-      { type: 'window', start: 6.92, end: 9.88, bottom: 0.45, top: 2.48, southPanoramic: true },
+      { type: 'window', start: 6.92, end: 9.88, bottom: 0.45, top: 2.58, southPanoramic: true },
     ],
   },
 

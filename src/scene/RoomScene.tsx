@@ -296,7 +296,7 @@ export function RoomScene() {
           {/* 室内可控分区灯光系统（色温 2700K-5500K / 亮度 / 主灯、灯带、氛围灯独立开关） */}
           {/* 客厅主灯与洗墙 */}
           <pointLight
-            position={[toWorldX(4.25), 2.48, toWorldZ(8.28)]}
+            position={[toWorldX(4.25), 2.58, toWorldZ(8.28)]}
             intensity={1.95 * mainMult + 0.55 * coveMult}
             distance={8.6}
             decay={2}
@@ -304,7 +304,7 @@ export function RoomScene() {
           />
           {/* 餐厅吊灯 */}
           <pointLight
-            position={[toWorldX(1.5), 1.92, toWorldZ(4.25)]}
+            position={[toWorldX(1.5), 1.98, toWorldZ(4.25)]}
             intensity={2.1 * mainMult + 0.35 * coveMult}
             distance={6.2}
             decay={2}
@@ -312,7 +312,7 @@ export function RoomScene() {
           />
           {/* 客厅落地阅读灯与电视墙洗墙 */}
           <pointLight
-            position={[toWorldX(2.95), 1.68, toWorldZ(6.85)]}
+            position={[toWorldX(2.95), 1.72, toWorldZ(6.85)]}
             intensity={1.45 * accentMult}
             distance={5.4}
             decay={2}
@@ -320,7 +320,7 @@ export function RoomScene() {
           />
           {/* 主卧主灯与床头暖光 */}
           <pointLight
-            position={[toWorldX(8.62), 2.38, toWorldZ(9.65)]}
+            position={[toWorldX(8.62), 2.48, toWorldZ(9.65)]}
             intensity={1.75 * mainMult + 0.9 * accentMult}
             distance={6.5}
             decay={2}
@@ -328,21 +328,21 @@ export function RoomScene() {
           />
           {/* 厨房、北向次卧与过道补光（保障 VR 全屋漫游与夜景模式通透自然） */}
           <pointLight
-            position={[toWorldX(1.48), 2.36, toWorldZ(1.05)]}
+            position={[toWorldX(1.48), 2.46, toWorldZ(1.05)]}
             intensity={1.35 * mainMult + 0.45 * coveMult}
             distance={5.2}
             decay={2}
             color={lightColor}
           />
           <pointLight
-            position={[toWorldX(4.35), 2.4, toWorldZ(3.85)]}
+            position={[toWorldX(4.35), 2.5, toWorldZ(3.85)]}
             intensity={1.25 * mainMult}
             distance={5.4}
             decay={2}
             color={lightColor}
           />
           <pointLight
-            position={[toWorldX(8.72), 2.4, toWorldZ(3.85)]}
+            position={[toWorldX(8.72), 2.5, toWorldZ(3.85)]}
             intensity={1.25 * mainMult}
             distance={5.4}
             decay={2}

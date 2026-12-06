@@ -64,9 +64,9 @@ export function TopBar({
           <h1 className="brand-pill__title">栖室</h1>
           <span
             className="brand-pill__sub"
-            title="建筑面积约 136㎡ · 户型图实测套内净面积 101.2㎡（标准高层得房率约 74.4%）"
+            title="建筑面积约 136㎡ · 户型图实测套内净面积 101.2㎡ · 毛坯层高 2.90m"
           >
-            136㎡ · 套内101.2㎡
+            136㎡ · 毛坯2.9m
           </span>
         </div>
 
@@ -106,7 +106,7 @@ export function TopBar({
             className={`btn ${wallMode === 'cutaway' ? 'is-toggled' : ''}`}
             onClick={() => setWallMode(wallMode === 'full' ? 'cutaway' : 'full')}
             aria-pressed={wallMode === 'cutaway'}
-            title="切换完整 2.8m 层高或 1.38m 矮墙剖视"
+            title="切换完整 2.9m 毛坯层高或 1.38m 矮墙剖视"
           >
             <span>{wallMode === 'cutaway' ? '恢复全高墙' : '矮墙剖视'}</span>
           </button>
