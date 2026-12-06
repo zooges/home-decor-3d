@@ -1,0 +1,118 @@
+export type SurfaceId = 'wall' | 'floor' | 'bedroomFloor' | 'wetFloor' | 'ceiling'
+
+export type MaterialGroup = 'wall' | 'floor' | 'ceiling'
+
+export type FurnitureCategory = 'sofa' | 'table' | 'chair' | 'lamp' | 'cabinet' | 'bed'
+
+export type CameraPresetId = 'overview' | 'living' | 'master' | 'bedrooms' | 'top'
+
+export type WallDisplayMode = 'full' | 'cutaway'
+
+export type LightingPresetId = 'daylight' | 'warm' | 'studio'
+
+export type TransformGizmoMode = 'off' | 'translate' | 'rotate'
+
+export type MaterialPattern =
+  | 'microcement'
+  | 'plaster'
+  | 'limewash'
+  | 'wainscoting'
+  | 'oak-slats'
+  | 'herringbone-wood'
+  | 'plank-wood'
+  | 'terrazzo'
+  | 'marble-tile'
+  | 'matte-paint'
+  | 'timber-ceiling'
+
+export interface Anchor {
+  id: string
+  label: string
+  roomName: string
+  category: FurnitureCategory
+  position: [number, number, number]
+  rotationY: number
+  footprintRadius: number
+}
+
+export interface FurnitureTransform {
+  x: number
+  z: number
+  rotationY: number
+  scale: number
+  hidden?: boolean
+}
+
+export interface MaterialAsset {
+  id: string
+  name: string
+  subtitle: string
+  surface: MaterialGroup
+  color: string
+  accentColor?: string
+  pattern: MaterialPattern
+  mapUrl?: string
+  normalUrl?: string
+  roughnessUrl?: string
+  roughness: number
+  metalness: number
+  bumpScale: number
+  repeat: [number, number]
+}
+
+export interface FurnitureAsset {
+  id: string
+  name: string
+  subtitle: string
+  category: FurnitureCategory
+  modelUrl?: string
+  swatchColor: string
+  secondaryColor: string
+  replaceableMaterials: string[]
+  dimensions: string
+}
+
+export interface UploadedImage {
+  id: string
+  name: string
+  objectUrl: string
+  width: number
+  height: number
+  sizeBytes: number
+  createdAt: number
+}
+
+export interface CustomGlbAsset {
+  url: string
+  name: string
+  sizeBytes: number
+}
+
+export interface ModelInspectionReport {
+  meshes: string[]
+  materials: string[]
+  replaceableMaterials: string[]
+}
+
+export interface RoomGlbReport {
+  meshes: string[]
+  matchedSurfaces: SurfaceId[]
+  valid: boolean
+}
+
+export interface FurnitureTextureReport {
+  mode: 'mapped' | 'billboard'
+  matchedMaterials: string[]
+  uploadId: string
+}
+
+export type Selection =
+  | { kind: 'surface'; id: SurfaceId }
+  | { kind: 'furniture'; anchorId: string }
+  | null
+
+export interface ToastNotice {
+  id: number
+  message: string
+  tone: 'info' | 'success' | 'warning' | 'error'
+}

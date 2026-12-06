@@ -1,0 +1,55 @@
+/* Hallmark · scope: app · genre: modern-minimal · theme: architectural-stone · states: 8 · contrast: pass · v2.0.0 */
+/* Critique: Warm limestone studio chrome keeps 3D showroom materials true-to-color while terracotta marks active selection. */
+
+:root {
+  --font-sans: "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+
+  --color-canvas: #e9e5dd;
+  --color-surface: rgba(251, 249, 245, 0.94);
+  --color-surface-solid: #fbf9f5;
+  --color-surface-subtle: #f2eee6;
+  --color-surface-hover: #e9e3d8;
+  --color-border: #dcd5c8;
+  --color-border-strong: #c2b8a8;
+
+  --color-ink: #1e1c19;
+  --color-ink-muted: #58524a;
+  --color-ink-soft: #6f685f;
+
+  --color-accent: #b55635;
+  --color-accent-hover: #9a4528;
+  --color-accent-tint: #f6e9e3;
+  --color-accent-border: #d99f89;
+  --color-accent-contrast: #ffffff;
+
+  --color-success: #2c6647;
+  --color-success-tint: #e8f3ec;
+  --color-warning: #8c5113;
+  --color-warning-tint: #fbf1e2;
+  --color-warning-border: #e3c291;
+  --color-danger: #a5302a;
+  --color-danger-tint: #fcecea;
+  --color-danger-border: #e5b2ae;
+
+  --color-focus: #b55635;
+  --color-tag-bg: rgba(30, 28, 25, 0.86);
+  --color-tag-ink: #fbf9f5;
+
+  --shadow-panel: 0 12px 32px rgba(34, 28, 20, 0.09), 0 1px 2px rgba(34, 28, 20, 0.06);
+  --shadow-chip: 0 2px 8px rgba(34, 28, 20, 0.06);
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-pill: 999px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+
+  --dur-micro: 120ms;
+  --dur-short: 200ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}

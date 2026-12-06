@@ -1,0 +1,696 @@
+import { create } from 'zustand'
+import { createJSONStorage, persist } from 'zustand/middleware'
+import { ANCHORS, getAnchorById } from '../catalog/anchors'
+import { APARTMENT_DIMENSIONS } from '../catalog/floorPlan'
+import { DEFAULT_FURNITURE_CHOICE, getFurnitureById } from '../catalog/furniture'
+import {
+  DEFAULT_SURFACE_MATERIAL,
+  DEFAULT_SURFACE_REPEAT,
+  getMaterialById,
+  getMaterialOrFallback,
+  getSurfaceMaterialGroup,
+  SURFACE_IDS,
+} from '../catalog/materials'
+import type {
+  CameraPresetId,
+  CustomGlbAsset,
+  FurnitureTextureReport,
+  FurnitureTransform,
+  LightingPresetId,
+  ModelInspectionReport,
+  RoomGlbReport,
+  Selection,
+  SurfaceId,
+  ToastNotice,
+  TransformGizmoMode,
+  UploadedImage,
+  WallDisplayMode,
+} from '../types/decor'
+import {
+  clearSchemeFromUrl,
+  encodeSchemeToUrl,
+  readSchemeFromUrl,
+  type ShareableScheme,
+} from '../utils/shareState'
+
+interface PersistedSlice {
+  surfaceMaterial: Record<SurfaceId, string>
+  surfaceRepeat: Record<SurfaceId, [number, number]>
+  furnitureChoice: Record<string, string>
+  furnitureTransforms: Record<string, FurnitureTransform>
+  wallMode: WallDisplayMode
+  lightingPreset: LightingPresetId
+}
+
+interface DecorStoreState extends PersistedSlice {
+  selected: Selection
+  surfaceUpload: Record<SurfaceId, string | null>
+  surfaceUploadRepeat: Record<SurfaceId, [number, number]>
+  previousSurfaceMaterial: Partial<Record<SurfaceId, string>>
+  furnitureUpload: Record<string, string | null>
+  furnitureTextureReport: Record<string, FurnitureTextureReport | null>
+  uploads: Record<string, UploadedImage>
+  uploadOrder: string[]
+  cameraPreset: CameraPresetId
+  cameraTrigger: number
+  showRoomLabels: boolean
+  transformMode: TransformGizmoMode
+  snapToGrid: boolean
+  gizmoDragging: boolean
+  roomCustomGlb: CustomGlbAsset | null
+  roomGlbReport: RoomGlbReport | null
+  furnitureCustomGlb: Record<string, CustomGlbAsset | null>
+  furnitureModelReport: Record<string, ModelInspectionReport | null>
+  loadedFromShareLink: boolean
+  toast: ToastNotice | null
+
+  setSelected: (selection: Selection) => void
+  selectSurface: (surface: SurfaceId) => void
+  selectFurniture: (anchorId: string) => void
+  setSurfaceMaterial: (surface: SurfaceId, materialId: string) => void
+  setSurfaceRepeat: (surface: SurfaceId, repeat: [number, number]) => void
+  setFurnitureChoice: (anchorId: string, furnitureId: string) => void
+  setFurnitureTransform: (anchorId: string, partial: Partial<FurnitureTransform>) => void
+  resetFurnitureTransform: (anchorId: string) => void
+  setTransformMode: (mode: TransformGizmoMode) => void
+  toggleSnapToGrid: () => void
+  setGizmoDragging: (dragging: boolean) => void
+  registerUpload: (upload: UploadedImage) => void
+  applyUploadToSurface: (surface: SurfaceId, uploadId: string) => void
+  clearSurfaceUpload: (surface: SurfaceId) => void
+  applyUploadToFurniture: (anchorId: string, uploadId: string) => void
+  clearFurnitureUpload: (anchorId: string) => void
+  setFurnitureTextureReport: (anchorId: string, report: FurnitureTextureReport | null) => void
+  setRoomCustomGlb: (asset: CustomGlbAsset | null) => void
+  setRoomGlbReport: (report: RoomGlbReport | null) => void
+  setFurnitureCustomGlb: (anchorId: string, asset: CustomGlbAsset | null) => void
+  setFurnitureModelReport: (anchorId: string, report: ModelInspectionReport | null) => void
+  triggerCameraPreset: (preset: CameraPresetId) => void
+  setWallMode: (mode: WallDisplayMode) => void
+  setLightingPreset: (preset: LightingPresetId) => void
+  toggleRoomLabels: () => void
+  buildShareUrl: () => { url: string; hasLocalSessionAssets: boolean }
+  showToast: (message: string, tone?: ToastNotice['tone']) => void
+  clearToast: () => void
+  resetAll: () => void
+}
+
+const MAX_X = APARTMENT_DIMENSIONS.width / 2 - 0.2
+const MAX_Z = APARTMENT_DIMENSIONS.depth / 2 - 0.2
+
+export function getDefaultFurnitureTransform(anchorId: string): FurnitureTransform {
+  const anchor = getAnchorById(anchorId)
+  return {
+    x: anchor?.position[0] ?? 0,
+    z: anchor?.position[2] ?? 0,
+    rotationY: anchor?.rotationY ?? 0,
+    scale: 1,
+    hidden: false,
+  }
+}
+
+export function clampTransform(
+  anchorId: string,
+  input: Partial<FurnitureTransform>
+): FurnitureTransform {
+  const base = getDefaultFurnitureTransform(anchorId)
+  const x = Number.isFinite(input.x) ? Math.min(MAX_X, Math.max(-MAX_X, input.x!)) : base.x
+  const z = Number.isFinite(input.z) ? Math.min(MAX_Z, Math.max(-MAX_Z, input.z!)) : base.z
+  const rotationY = Number.isFinite(input.rotationY) ? input.rotationY! : base.rotationY
+  const scale = Number.isFinite(input.scale)
+    ? Math.min(1.5, Math.max(0.6, Math.round(input.scale! * 100) / 100))
+    : base.scale
+  return {
+    x: Math.round(x * 1000) / 1000,
+    z: Math.round(z * 1000) / 1000,
+    rotationY: Math.round(rotationY * 1000) / 1000,
+    scale,
+    hidden: Boolean(input.hidden),
+  }
+}
+
+function createInitialSurfaceUploads(): Record<SurfaceId, string | null> {
+  return {
+    wall: null,
+    floor: null,
+    bedroomFloor: null,
+    wetFloor: null,
+    ceiling: null,
+  }
+}
+
+function createInitialUploadRepeats(): Record<SurfaceId, [number, number]> {
+  return {
+    wall: [1.5, 1.5],
+    floor: [1.5, 1.5],
+    bedroomFloor: [1.5, 1.5],
+    wetFloor: [1.5, 1.5],
+    ceiling: [1.5, 1.5],
+  }
+}
+
+function createInitialSurfaceMaterials(): Record<SurfaceId, string> {
+  return { ...DEFAULT_SURFACE_MATERIAL }
+}
+
+function createInitialSurfaceRepeats(): Record<SurfaceId, [number, number]> {
+  return {
+    wall: [...DEFAULT_SURFACE_REPEAT.wall] as [number, number],
+    floor: [...DEFAULT_SURFACE_REPEAT.floor] as [number, number],
+    bedroomFloor: [...DEFAULT_SURFACE_REPEAT.bedroomFloor] as [number, number],
+    wetFloor: [...DEFAULT_SURFACE_REPEAT.wetFloor] as [number, number],
+    ceiling: [...DEFAULT_SURFACE_REPEAT.ceiling] as [number, number],
+  }
+}
+
+function createInitialFurnitureChoices(): Record<string, string> {
+  return { ...DEFAULT_FURNITURE_CHOICE }
+}
+
+function createInitialAnchorNullMap<T>(): Record<string, T | null> {
+  const map: Record<string, T | null> = {}
+  for (const anchor of ANCHORS) {
+    map[anchor.id] = null
+  }
+  return map
+}
+
+function clampRepeatValue(value: number): number {
+  if (!Number.isFinite(value)) return 1.5
+  return Math.min(12, Math.max(0.5, Math.round(value * 2) / 2))
+}
+
+function sanitizePersisted(raw: Partial<PersistedSlice> | undefined): PersistedSlice {
+  const surfaceMaterial = createInitialSurfaceMaterials()
+  const surfaceRepeat = createInitialSurfaceRepeats()
+  const furnitureChoice = createInitialFurnitureChoices()
+  const furnitureTransforms: Record<string, FurnitureTransform> = {}
+  let wallMode: WallDisplayMode = 'full'
+  let lightingPreset: LightingPresetId = 'daylight'
+
+  if (raw?.surfaceMaterial) {
+    for (const surface of SURFACE_IDS) {
+      const candidate = raw.surfaceMaterial[surface]
+      const asset = candidate ? getMaterialById(candidate) : undefined
+      if (asset && asset.surface === getSurfaceMaterialGroup(surface)) {
+        surfaceMaterial[surface] = asset.id
+      }
+    }
+  }
+
+  if (raw?.surfaceRepeat) {
+    for (const surface of SURFACE_IDS) {
+      const pair = raw.surfaceRepeat[surface]
+      if (Array.isArray(pair) && pair.length === 2) {
+        surfaceRepeat[surface] = [clampRepeatValue(pair[0]), clampRepeatValue(pair[1])]
+      }
+    }
+  }
+
+  if (raw?.furnitureChoice) {
+    for (const anchor of ANCHORS) {
+      const candidate = raw.furnitureChoice[anchor.id]
+      const item = candidate ? getFurnitureById(candidate) : undefined
+      if (item && item.category === anchor.category) {
+        furnitureChoice[anchor.id] = item.id
+      }
+    }
+  }
+
+  if (raw?.furnitureTransforms && typeof raw.furnitureTransforms === 'object') {
+    for (const anchor of ANCHORS) {
+      const tr = raw.furnitureTransforms[anchor.id]
+      if (tr && typeof tr === 'object') {
+        furnitureTransforms[anchor.id] = clampTransform(anchor.id, tr)
+      }
+    }
+  }
+
+  if (raw?.wallMode === 'full' || raw?.wallMode === 'cutaway') {
+    wallMode = raw.wallMode
+  }
+
+  if (
+    raw?.lightingPreset === 'daylight' ||
+    raw?.lightingPreset === 'warm' ||
+    raw?.lightingPreset === 'studio'
+  ) {
+    lightingPreset = raw.lightingPreset
+  }
+
+  return {
+    surfaceMaterial,
+    surfaceRepeat,
+    furnitureChoice,
+    furnitureTransforms,
+    wallMode,
+    lightingPreset,
+  }
+}
+
+function schemeToPersistedPatch(scheme: ShareableScheme): Partial<PersistedSlice> {
+  return {
+    surfaceMaterial: scheme.sm as Record<SurfaceId, string> | undefined,
+    surfaceRepeat: scheme.sr as Record<SurfaceId, [number, number]> | undefined,
+    furnitureChoice: scheme.fc,
+    furnitureTransforms: scheme.ft,
+    wallMode: scheme.wm,
+    lightingPreset: scheme.lp,
+  }
+}
+
+const initialSharedScheme = readSchemeFromUrl()
+let toastSeq = 1
+
+export const useDecorStore = create<DecorStoreState>()(
+  persist(
+    (set, get) => ({
+      selected: null,
+      surfaceMaterial: createInitialSurfaceMaterials(),
+      surfaceRepeat: createInitialSurfaceRepeats(),
+      surfaceUpload: createInitialSurfaceUploads(),
+      surfaceUploadRepeat: createInitialUploadRepeats(),
+      previousSurfaceMaterial: {},
+      furnitureChoice: createInitialFurnitureChoices(),
+      furnitureTransforms: {},
+      furnitureUpload: createInitialAnchorNullMap<string>(),
+      furnitureTextureReport: createInitialAnchorNullMap<FurnitureTextureReport>(),
+      uploads: {},
+      uploadOrder: [],
+      cameraPreset: 'overview',
+      cameraTrigger: 0,
+      wallMode: 'full',
+      lightingPreset: 'daylight',
+      showRoomLabels: true,
+      transformMode: 'off',
+      snapToGrid: true,
+      gizmoDragging: false,
+      roomCustomGlb: null,
+      roomGlbReport: null,
+      furnitureCustomGlb: createInitialAnchorNullMap<CustomGlbAsset>(),
+      furnitureModelReport: createInitialAnchorNullMap<ModelInspectionReport>(),
+      loadedFromShareLink: Boolean(initialSharedScheme),
+      toast: initialSharedScheme
+        ? {
+            id: ++toastSeq,
+            message: '已加载分享的装修方案，可继续自由换材与调整家具位置',
+            tone: 'info',
+          }
+        : null,
+
+      setSelected: (selection) =>
+        set((state) => ({
+          selected: selection,
+          transformMode:
+            selection?.kind === 'furniture' ? state.transformMode : 'off',
+          gizmoDragging: false,
+        })),
+
+      selectSurface: (surface) =>
+        set({
+          selected: { kind: 'surface', id: surface },
+          transformMode: 'off',
+          gizmoDragging: false,
+        }),
+
+      selectFurniture: (anchorId) =>
+        set({
+          selected: { kind: 'furniture', anchorId },
+          gizmoDragging: false,
+        }),
+
+      setSurfaceMaterial: (surface, materialId) => {
+        const asset = getMaterialOrFallback(materialId, surface)
+        set((state) => ({
+          surfaceMaterial: {
+            ...state.surfaceMaterial,
+            [surface]: asset.id,
+          },
+          surfaceRepeat: {
+            ...state.surfaceRepeat,
+            [surface]: [...asset.repeat] as [number, number],
+          },
+          surfaceUpload: {
+            ...state.surfaceUpload,
+            [surface]: null,
+          },
+          previousSurfaceMaterial: {
+            ...state.previousSurfaceMaterial,
+            [surface]: asset.id,
+          },
+        }))
+      },
+
+      setSurfaceRepeat: (surface, repeat) => {
+        const next: [number, number] = [clampRepeatValue(repeat[0]), clampRepeatValue(repeat[1])]
+        set((state) => {
+          if (state.surfaceUpload[surface]) {
+            return {
+              surfaceUploadRepeat: {
+                ...state.surfaceUploadRepeat,
+                [surface]: next,
+              },
+            }
+          }
+          return {
+            surfaceRepeat: {
+              ...state.surfaceRepeat,
+              [surface]: next,
+            },
+          }
+        })
+      },
+
+      setFurnitureChoice: (anchorId, furnitureId) => {
+        const item = getFurnitureById(furnitureId)
+        if (!item) return
+        set((state) => ({
+          furnitureChoice: {
+            ...state.furnitureChoice,
+            [anchorId]: item.id,
+          },
+          furnitureTextureReport: {
+            ...state.furnitureTextureReport,
+            [anchorId]: null,
+          },
+        }))
+      },
+
+      setFurnitureTransform: (anchorId, partial) => {
+        set((state) => {
+          const current =
+            state.furnitureTransforms[anchorId] ?? getDefaultFurnitureTransform(anchorId)
+          const merged = clampTransform(anchorId, { ...current, ...partial })
+          return {
+            furnitureTransforms: {
+              ...state.furnitureTransforms,
+              [anchorId]: merged,
+            },
+          }
+        })
+      },
+
+      resetFurnitureTransform: (anchorId) => {
+        set((state) => {
+          const next = { ...state.furnitureTransforms }
+          delete next[anchorId]
+          return { furnitureTransforms: next }
+        })
+      },
+
+      setTransformMode: (mode) => set({ transformMode: mode }),
+
+      toggleSnapToGrid: () => set((state) => ({ snapToGrid: !state.snapToGrid })),
+
+      setGizmoDragging: (dragging) => set({ gizmoDragging: dragging }),
+
+      registerUpload: (upload) => {
+        set((state) => ({
+          uploads: {
+            ...state.uploads,
+            [upload.id]: upload,
+          },
+          uploadOrder: [upload.id, ...state.uploadOrder.filter((id) => id !== upload.id)],
+        }))
+      },
+
+      applyUploadToSurface: (surface, uploadId) => {
+        const upload = get().uploads[uploadId]
+        if (!upload) return
+        set((state) => ({
+          selected: { kind: 'surface', id: surface },
+          transformMode: 'off',
+          previousSurfaceMaterial: {
+            ...state.previousSurfaceMaterial,
+            [surface]: state.surfaceUpload[surface]
+              ? state.previousSurfaceMaterial[surface] ?? state.surfaceMaterial[surface]
+              : state.surfaceMaterial[surface],
+          },
+          surfaceMaterial: {
+            ...state.surfaceMaterial,
+            [surface]: DEFAULT_SURFACE_MATERIAL[surface],
+          },
+          surfaceUpload: {
+            ...state.surfaceUpload,
+            [surface]: uploadId,
+          },
+          surfaceUploadRepeat: {
+            ...state.surfaceUploadRepeat,
+            [surface]: state.surfaceUpload[surface]
+              ? state.surfaceUploadRepeat[surface]
+              : [1.5, 1.5],
+          },
+        }))
+      },
+
+      clearSurfaceUpload: (surface) => {
+        set((state) => {
+          const restored =
+            state.previousSurfaceMaterial[surface] ?? DEFAULT_SURFACE_MATERIAL[surface]
+          return {
+            surfaceUpload: {
+              ...state.surfaceUpload,
+              [surface]: null,
+            },
+            surfaceMaterial: {
+              ...state.surfaceMaterial,
+              [surface]: restored,
+            },
+          }
+        })
+      },
+
+      applyUploadToFurniture: (anchorId, uploadId) => {
+        const upload = get().uploads[uploadId]
+        if (!upload) return
+        set((state) => ({
+          selected: { kind: 'furniture', anchorId },
+          furnitureUpload: {
+            ...state.furnitureUpload,
+            [anchorId]: uploadId,
+          },
+        }))
+      },
+
+      clearFurnitureUpload: (anchorId) => {
+        set((state) => ({
+          furnitureUpload: {
+            ...state.furnitureUpload,
+            [anchorId]: null,
+          },
+          furnitureTextureReport: {
+            ...state.furnitureTextureReport,
+            [anchorId]: null,
+          },
+        }))
+      },
+
+      setFurnitureTextureReport: (anchorId, report) => {
+        set((state) => {
+          const prev = state.furnitureTextureReport[anchorId]
+          if (
+            prev?.mode === report?.mode &&
+            prev?.uploadId === report?.uploadId &&
+            prev?.matchedMaterials.join(',') === report?.matchedMaterials.join(',')
+          ) {
+            return state
+          }
+          return {
+            furnitureTextureReport: {
+              ...state.furnitureTextureReport,
+              [anchorId]: report,
+            },
+          }
+        })
+      },
+
+      setRoomCustomGlb: (asset) => {
+        const prev = get().roomCustomGlb
+        set({
+          roomCustomGlb: asset,
+          roomGlbReport: null,
+        })
+        if (prev && prev.url !== asset?.url) {
+          window.setTimeout(() => URL.revokeObjectURL(prev.url), 300)
+        }
+      },
+
+      setRoomGlbReport: (report) => set({ roomGlbReport: report }),
+
+      setFurnitureCustomGlb: (anchorId, asset) => {
+        const prev = get().furnitureCustomGlb[anchorId]
+        set((state) => ({
+          furnitureCustomGlb: {
+            ...state.furnitureCustomGlb,
+            [anchorId]: asset,
+          },
+          furnitureModelReport: {
+            ...state.furnitureModelReport,
+            [anchorId]: null,
+          },
+        }))
+        if (prev && prev.url !== asset?.url) {
+          window.setTimeout(() => URL.revokeObjectURL(prev.url), 300)
+        }
+      },
+
+      setFurnitureModelReport: (anchorId, report) => {
+        set((state) => {
+          const prev = state.furnitureModelReport[anchorId]
+          if (
+            prev?.meshes.join(',') === report?.meshes.join(',') &&
+            prev?.materials.join(',') === report?.materials.join(',')
+          ) {
+            return state
+          }
+          return {
+            furnitureModelReport: {
+              ...state.furnitureModelReport,
+              [anchorId]: report,
+            },
+          }
+        })
+      },
+
+      triggerCameraPreset: (preset) => {
+        set((state) => ({
+          cameraPreset: preset,
+          cameraTrigger: state.cameraTrigger + 1,
+        }))
+      },
+
+      setWallMode: (mode) => set({ wallMode: mode }),
+
+      setLightingPreset: (preset) => set({ lightingPreset: preset }),
+
+      toggleRoomLabels: () => set((state) => ({ showRoomLabels: !state.showRoomLabels })),
+
+      buildShareUrl: () => {
+        const s = get()
+        const sm: Partial<Record<SurfaceId, string>> = {}
+        const sr: Partial<Record<SurfaceId, [number, number]>> = {}
+        for (const id of SURFACE_IDS) {
+          if (s.surfaceMaterial[id] !== DEFAULT_SURFACE_MATERIAL[id]) {
+            sm[id] = s.surfaceMaterial[id]
+          }
+          const defRep = getMaterialOrFallback(s.surfaceMaterial[id], id).repeat
+          if (s.surfaceRepeat[id][0] !== defRep[0] || s.surfaceRepeat[id][1] !== defRep[1]) {
+            sr[id] = s.surfaceRepeat[id]
+          }
+        }
+        const fc: Record<string, string> = {}
+        for (const anchor of ANCHORS) {
+          if (s.furnitureChoice[anchor.id] !== DEFAULT_FURNITURE_CHOICE[anchor.id]) {
+            fc[anchor.id] = s.furnitureChoice[anchor.id]
+          }
+        }
+
+        const scheme: ShareableScheme = {
+          v: 2,
+          ...(Object.keys(sm).length > 0 ? { sm } : {}),
+          ...(Object.keys(sr).length > 0 ? { sr } : {}),
+          ...(Object.keys(fc).length > 0 ? { fc } : {}),
+          ...(Object.keys(s.furnitureTransforms).length > 0 ? { ft: s.furnitureTransforms } : {}),
+          ...(s.wallMode !== 'full' ? { wm: s.wallMode } : {}),
+          ...(s.lightingPreset !== 'daylight' ? { lp: s.lightingPreset } : {}),
+        }
+
+        const url = encodeSchemeToUrl(scheme)
+        window.history.replaceState(null, '', url)
+
+        const hasLocalSessionAssets =
+          Object.values(s.surfaceUpload).some(Boolean) ||
+          Object.values(s.furnitureUpload).some(Boolean) ||
+          Boolean(s.roomCustomGlb) ||
+          Object.values(s.furnitureCustomGlb).some(Boolean)
+
+        return { url, hasLocalSessionAssets }
+      },
+
+      showToast: (message, tone = 'info') => {
+        const id = ++toastSeq
+        set({ toast: { id, message, tone } })
+      },
+
+      clearToast: () => set({ toast: null }),
+
+      resetAll: () => {
+        const stateSnapshot = get()
+        const oldUploads = Object.values(stateSnapshot.uploads)
+        const oldGlbUrls: string[] = []
+        if (stateSnapshot.roomCustomGlb) oldGlbUrls.push(stateSnapshot.roomCustomGlb.url)
+        for (const asset of Object.values(stateSnapshot.furnitureCustomGlb)) {
+          if (asset) oldGlbUrls.push(asset.url)
+        }
+
+        clearSchemeFromUrl()
+
+        set((state) => ({
+          selected: null,
+          surfaceMaterial: createInitialSurfaceMaterials(),
+          surfaceRepeat: createInitialSurfaceRepeats(),
+          surfaceUpload: createInitialSurfaceUploads(),
+          surfaceUploadRepeat: createInitialUploadRepeats(),
+          previousSurfaceMaterial: {},
+          furnitureChoice: createInitialFurnitureChoices(),
+          furnitureTransforms: {},
+          furnitureUpload: createInitialAnchorNullMap<string>(),
+          furnitureTextureReport: createInitialAnchorNullMap<FurnitureTextureReport>(),
+          uploads: {},
+          uploadOrder: [],
+          cameraPreset: 'overview',
+          cameraTrigger: state.cameraTrigger + 1,
+          wallMode: 'full',
+          lightingPreset: 'daylight',
+          transformMode: 'off',
+          gizmoDragging: false,
+          roomCustomGlb: null,
+          roomGlbReport: null,
+          furnitureCustomGlb: createInitialAnchorNullMap<CustomGlbAsset>(),
+          furnitureModelReport: createInitialAnchorNullMap<ModelInspectionReport>(),
+          toast: {
+            id: ++toastSeq,
+            message: '已恢复默认全屋样板间搭配与摆位',
+            tone: 'success',
+          },
+        }))
+
+        window.setTimeout(() => {
+          for (const item of oldUploads) {
+            URL.revokeObjectURL(item.objectUrl)
+          }
+          for (const url of oldGlbUrls) {
+            URL.revokeObjectURL(url)
+          }
+        }, 300)
+      },
+    }),
+    {
+      name: 'home-decor-3d:v2-apartment',
+      storage: createJSONStorage(() => localStorage),
+      partialize: (state): PersistedSlice => ({
+        surfaceMaterial: state.surfaceMaterial,
+        surfaceRepeat: state.surfaceRepeat,
+        furnitureChoice: state.furnitureChoice,
+        furnitureTransforms: state.furnitureTransforms,
+        wallMode: state.wallMode,
+        lightingPreset: state.lightingPreset,
+      }),
+      merge: (persistedState, currentState) => {
+        const persisted = sanitizePersisted(persistedState as Partial<PersistedSlice> | undefined)
+        // 如果通过公网分享链接打开，以分享链接中的方案优先覆盖初始状态
+        if (initialSharedScheme) {
+          const shared = sanitizePersisted(schemeToPersistedPatch(initialSharedScheme))
+          return {
+            ...currentState,
+            ...shared,
+          }
+        }
+        return {
+          ...currentState,
+          ...persisted,
+        }
+      },
+    }
+  )
+)
