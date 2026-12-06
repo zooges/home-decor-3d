@@ -1,8 +1,10 @@
 import type {
+  BuiltInDecorId,
   CustomLightingState,
   DecorFinishState,
   FurnitureTransform,
   LightingPresetId,
+  RoomOverride,
   SurfaceId,
   WallDisplayMode,
 } from '../types/decor'
@@ -17,6 +19,8 @@ export interface ShareableScheme {
   lp?: LightingPresetId
   cl?: Partial<CustomLightingState>
   df?: Partial<DecorFinishState>
+  hd?: Partial<Record<BuiltInDecorId, boolean>>
+  ro?: Record<string, RoomOverride>
 }
 
 const HASH_PREFIX = '#s='
@@ -67,6 +71,8 @@ export function readSchemeFromUrl(): ShareableScheme | null {
       lp: parsed.lp,
       cl: parsed.cl,
       df: parsed.df,
+      hd: parsed.hd,
+      ro: parsed.ro,
     }
   } catch {
     return null

@@ -13,6 +13,7 @@ body {
   height: 100%;
   overflow-x: clip;
   overflow-y: hidden;
+  overscroll-behavior: none;
   background-color: var(--color-canvas);
   color: var(--color-ink);
   font-family: var(--font-sans);
@@ -25,6 +26,7 @@ body {
   position: relative;
   width: 100%;
   height: 100%;
+  height: 100dvh;
 }
 
 button,
@@ -48,6 +50,7 @@ select:focus-visible,
   position: relative;
   width: 100%;
   height: 100%;
+  height: 100dvh;
   overflow: hidden;
 }
 
@@ -56,6 +59,11 @@ select:focus-visible,
   inset: 0;
   width: 100%;
   height: 100%;
+  touch-action: none;
+}
+
+.canvas-stage canvas {
+  touch-action: none;
 }
 
 .canvas-fallback {
@@ -2066,14 +2074,706 @@ select:focus-visible,
   border: 0;
 }
 
+/* 顶部一键方案快速切换胶囊 */
+.scheme-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 40px;
+  padding: 3px;
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-chip);
+  backdrop-filter: blur(12px);
+}
+
+.scheme-pill__arrow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background-color: transparent;
+  color: var(--color-ink-muted);
+  cursor: pointer;
+  transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out);
+}
+
+.scheme-pill__arrow:hover {
+  background-color: var(--color-surface-subtle);
+  color: var(--color-ink);
+}
+
+.scheme-pill__main {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background-color: transparent;
+  color: var(--color-ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  max-width: 152px;
+  transition: background-color var(--dur-micro) var(--ease-out);
+}
+
+.scheme-pill__main:hover {
+  background-color: var(--color-surface-subtle);
+}
+
+.scheme-pill__main svg {
+  color: var(--color-accent);
+  flex-shrink: 0;
+}
+
+.scheme-pill__name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 危险删除按钮与已删除恢复托盘 */
+.btn--danger-subtle {
+  border-color: var(--color-danger-border);
+  background-color: var(--color-danger-tint);
+  color: var(--color-danger);
+}
+
+.btn--danger-subtle:hover:not(:disabled) {
+  background-color: var(--color-danger);
+  border-color: var(--color-danger);
+  color: #ffffff;
+}
+
+.quick-btn--danger {
+  color: var(--color-danger);
+}
+
+.quick-btn--danger:hover:not(:disabled) {
+  background-color: var(--color-danger-tint);
+  color: var(--color-danger);
+}
+
+.deleted-tray {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: var(--radius-md);
+  border: 1px dashed var(--color-border-strong);
+  background-color: var(--color-surface-subtle);
+}
+
+.deleted-tray__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-ink-muted);
+}
+
+.selector-chip.is-deleted {
+  opacity: 0.62;
+  border-style: dashed;
+}
+
+.selector-chip--restore {
+  border-color: var(--color-accent-border);
+  background-color: var(--color-accent-tint);
+  color: var(--color-accent);
+  font-weight: 600;
+}
+
+.selector-chip--restore:hover {
+  background-color: var(--color-accent);
+  color: var(--color-accent-contrast);
+}
+
+.selector-chip__badge--muted {
+  background-color: var(--color-ink-soft);
+}
+
+/* 5 列 Tab 与移动端抽屉顶栏 */
+.dock__tabs--5 {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.dock__tabs--5 .dock-tab {
+  gap: 3px;
+  padding: 0 2px;
+  font-size: 12px;
+}
+
+.dock__mobile-bar {
+  display: none;
+}
+
+/* 方案库与一键切换面板 */
+.scheme-showcase-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-accent-border);
+  background-color: var(--color-accent-tint);
+}
+
+.scheme-showcase-bar__center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  flex: 1;
+}
+
+.scheme-showcase-bar__eyebrow {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--color-accent);
+}
+
+.scheme-showcase-bar__name {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--color-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.scheme-step-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border-strong);
+  background-color: var(--color-surface-solid);
+  color: var(--color-ink);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out);
+}
+
+.scheme-step-btn:hover {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+.scheme-save-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background-color: var(--color-surface-subtle);
+}
+
+.scheme-input {
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border-strong);
+  background-color: var(--color-surface-solid);
+  color: var(--color-ink);
+  font-size: 12.5px;
+}
+
+.scheme-input--sub {
+  height: 32px;
+  font-size: 12px;
+}
+
+.scheme-save-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.scheme-save-btn {
+  flex: 1;
+  justify-content: center;
+  height: 34px;
+}
+
+.scheme-empty {
+  padding: 12px;
+  border-radius: var(--radius-md);
+  border: 1px dashed var(--color-border-strong);
+  background-color: var(--color-surface-subtle);
+  font-size: 12px;
+  color: var(--color-ink-muted);
+  line-height: 1.5;
+}
+
+.scheme-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.scheme-card {
+  display: flex;
+  align-items: stretch;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background-color: var(--color-surface-solid);
+  overflow: hidden;
+  transition: border-color var(--dur-micro) var(--ease-out), background-color var(--dur-micro) var(--ease-out);
+}
+
+.scheme-card:hover {
+  border-color: var(--color-border-strong);
+}
+
+.scheme-card.is-selected {
+  border-color: var(--color-accent);
+  background-color: var(--color-accent-tint);
+}
+
+.scheme-card__main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 11px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.scheme-card__dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  margin-top: 3px;
+  border: 1px solid var(--color-border-strong);
+  flex-shrink: 0;
+}
+
+.scheme-card__info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.scheme-card__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.scheme-card__name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.scheme-card__active-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-accent);
+  color: var(--color-accent-contrast);
+  font-size: 10.5px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.scheme-card__desc {
+  font-size: 11.5px;
+  color: var(--color-ink-muted);
+  line-height: 1.4;
+}
+
+.scheme-card__tools {
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--color-border);
+  flex-shrink: 0;
+}
+
+.scheme-tool-btn {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--color-border);
+  background: transparent;
+  color: var(--color-ink-muted);
+  cursor: pointer;
+  transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out);
+}
+
+.scheme-tool-btn:last-child {
+  border-bottom: 0;
+}
+
+.scheme-tool-btn:hover {
+  background-color: var(--color-surface-subtle);
+  color: var(--color-ink);
+}
+
+.scheme-tool-btn--danger:hover {
+  background-color: var(--color-danger-tint);
+  color: var(--color-danger);
+}
+
+/* 房间名与备注内联编辑 */
+.room-edit-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-accent-border);
+  background-color: var(--color-surface-subtle);
+}
+
+.room-edit-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--color-ink-muted);
+}
+
+.room-edit-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.room-edit-actions .btn {
+  height: 30px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+/* 响应式适配：窄桌面 -> 平板 -> 手机触控底部抽屉 */
+@media (max-width: 1280px) {
+  .brand-pill__sub {
+    display: none;
+  }
+}
+
 @media (max-width: 1120px) {
-  .brand-pill__sub,
   .hint-bar {
     display: none;
   }
 
   .dock {
-    width: 320px;
+    width: 326px;
+  }
+
+  .scheme-pill__main {
+    max-width: 116px;
+  }
+}
+
+@media (max-width: 768px) {
+  .top-bar {
+    top: max(8px, env(safe-area-inset-top));
+    left: 8px;
+    right: 8px;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+  }
+
+  .top-bar__group {
+    gap: 5px;
+  }
+
+  .top-bar__group--primary {
+    order: 1;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .top-bar__group--actions {
+    order: 2;
+    flex-shrink: 0;
+  }
+
+  .top-bar__group--views {
+    order: 3;
+    flex: 1 0 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+
+  .top-bar__group--views::-webkit-scrollbar {
+    display: none;
+  }
+
+  .brand-pill {
+    height: 36px;
+    padding: 0 8px;
+    gap: 5px;
+  }
+
+  .brand-pill__title {
+    font-size: 13.5px;
+  }
+
+  .scheme-pill {
+    height: 36px;
+    min-width: 0;
+    flex: 0 1 auto;
+  }
+
+  .scheme-pill__arrow {
+    width: 24px;
+    height: 28px;
+  }
+
+  .scheme-pill__main {
+    height: 28px;
+    padding: 0 6px;
+    font-size: 12px;
+    max-width: 104px;
+  }
+
+  .btn {
+    height: 36px;
+    padding: 0 10px;
+    font-size: 12.5px;
+  }
+
+  .btn--vr .btn__label-vr {
+    display: none;
+  }
+
+  .btn--vr {
+    width: 36px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .segmented {
+    height: 34px;
+    flex-shrink: 0;
+  }
+
+  .segmented__btn {
+    height: 26px;
+    padding: 0 10px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  .btn--cutaway {
+    height: 34px;
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  .hide-mobile {
+    display: none;
+  }
+
+  /* 移动端底部滑出抽屉 */
+  .dock {
+    top: auto;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: 100%;
+    max-width: none;
+    height: 55dvh;
+    max-height: calc(100dvh - 104px);
+    border-radius: 18px 18px 0 0;
+    border-bottom: 0;
+    border-left: 0;
+    border-right: 0;
+    padding-bottom: env(safe-area-inset-bottom);
+    transform: translateY(0);
+    transition: transform var(--dur-panel) var(--ease-out);
+  }
+
+  .dock.is-collapsed {
+    transform: translateY(105%);
+    pointer-events: none;
+  }
+
+  .dock__mobile-bar {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    height: 32px;
+    padding: 6px 12px 0;
+    flex-shrink: 0;
+  }
+
+  .dock__mobile-pill {
+    width: 38px;
+    height: 4px;
+    border-radius: 999px;
+    background-color: var(--color-border-strong);
+  }
+
+  .dock__mobile-close {
+    position: absolute;
+    right: 12px;
+    top: 6px;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    height: 24px;
+    padding: 0 8px;
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--color-border);
+    background-color: var(--color-surface-subtle);
+    color: var(--color-ink-muted);
+    font-size: 11.5px;
+    cursor: pointer;
+  }
+
+  .dock__body {
+    padding: 10px 12px 18px;
+    gap: 12px;
+  }
+
+  /* 移动端家具快捷条：底部横向滑动单行条，自动避开底部抽屉 */
+  .quick-bar {
+    left: 8px;
+    right: 8px;
+    bottom: max(12px, env(safe-area-inset-bottom));
+    transform: none;
+    max-width: none;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding: 6px 8px;
+  }
+
+  .quick-bar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .quick-bar--dock-open {
+    left: 8px;
+    right: 8px;
+    bottom: calc(55dvh + 8px);
+    transform: none;
+  }
+
+  .quick-bar__tip {
+    display: none;
+  }
+
+  .floating-spec-pill {
+    left: 8px;
+    right: 8px;
+    bottom: max(12px, env(safe-area-inset-bottom));
+    max-width: none;
+  }
+
+  /* 移动端 VR 界面适配：小地图移至左上角精简显示，底部房间传送条支持横滑 */
+  .vr-minimap {
+    top: calc(max(8px, env(safe-area-inset-top)) + 86px);
+    bottom: auto;
+    left: 8px;
+    width: 104px;
+    padding: 6px;
+  }
+
+  .vr-minimap__hint {
+    display: none;
+  }
+
+  .vr-hud {
+    left: 8px;
+    right: 8px;
+    bottom: max(10px, env(safe-area-inset-bottom));
+    transform: none;
+    max-width: none;
+    padding: 8px;
+    gap: 6px;
+  }
+
+  .vr-hud__rooms {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    justify-content: flex-start;
+    padding-bottom: 2px;
+  }
+
+  .vr-hud__rooms::-webkit-scrollbar {
+    display: none;
+  }
+
+  .vr-pill {
+    flex-shrink: 0;
+  }
+
+  .vr-hud__tools {
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+  }
+
+  .toast {
+    top: auto;
+    bottom: calc(max(10px, env(safe-area-inset-bottom)) + 142px);
+    max-width: calc(100vw - 24px);
+    padding: 8px 12px;
+    font-size: 12px;
+    text-align: center;
+  }
+}
+
+@media (max-width: 430px) {
+  .hide-xs {
+    display: none;
+  }
+
+  .brand-pill__title {
+    display: none;
+  }
+
+  .brand-pill {
+    padding: 0 6px;
+  }
+
+  .scheme-pill__main {
+    max-width: 96px;
   }
 }
 
@@ -2098,7 +2798,12 @@ select:focus-visible,
   .overview-row,
   .decor-chip,
   .room-chip,
-  .spec-close-btn {
+  .spec-close-btn,
+  .scheme-card,
+  .scheme-pill__arrow,
+  .scheme-pill__main,
+  .scheme-step-btn,
+  .scheme-tool-btn {
     transition: none;
   }
 }

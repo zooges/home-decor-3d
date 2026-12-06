@@ -535,14 +535,14 @@ def add_tube_curve(name, points, radius, mat, col, bevel_res=8):
 
 
 def add_tv_art_unit(col, center_y, base_z, m_metal, m_screen):
-    """85 寸极窄画框 OLED 艺术电视 + 声霸"""
-    tv_w, tv_h = 1.90, 1.08
-    add_bevel_box("TvFrame", (tv_w, 0.036, tv_h), (0, center_y, base_z), bevel=0.006, segments=2, mat=m_metal, col=col)
-    add_bevel_box("TvStand", (0.34, 0.075, 0.16), (0, center_y, base_z - tv_h * 0.5 - 0.07), bevel=0.006, mat=m_metal, col=col)
+    """75 寸极窄画框 OLED 艺术电视（167 × 95 cm，适配 3.8~4.1m 观影开间）+ 声霸"""
+    tv_w, tv_h = 1.67, 0.95
+    add_bevel_box("TvFrame", (tv_w, 0.032, tv_h), (0, center_y, base_z), bevel=0.005, segments=2, mat=m_metal, col=col)
+    add_bevel_box("TvStand", (0.30, 0.068, 0.14), (0, center_y, base_z - tv_h * 0.5 - 0.065), bevel=0.005, mat=m_metal, col=col)
     bm = bmesh.new()
     uv_layer = bm.loops.layers.uv.verify()
-    sw, sh = tv_w - 0.044, tv_h - 0.044
-    sy = center_y - 0.0195
+    sw, sh = tv_w - 0.038, tv_h - 0.038
+    sy = center_y - 0.0175
     v0 = bm.verts.new((-sw * 0.5, sy, base_z - sh * 0.5))
     v1 = bm.verts.new((sw * 0.5, sy, base_z - sh * 0.5))
     v2 = bm.verts.new((sw * 0.5, sy, base_z + sh * 0.5))
@@ -551,13 +551,13 @@ def add_tv_art_unit(col, center_y, base_z, m_metal, m_screen):
     for loop, uv in zip(face.loops, [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]):
         loop[uv_layer].uv = uv
     create_obj_from_bm("TvArtScreen", bm, m_screen, col, smooth=False, custom_uv=True)
-    add_bevel_box("Soundbar", (1.12, 0.095, 0.056), (0, center_y - 0.11, base_z - tv_h * 0.5 - 0.11), bevel=0.012, mat=m_metal, col=col)
+    add_bevel_box("Soundbar", (0.98, 0.082, 0.048), (0, center_y - 0.09, base_z - tv_h * 0.5 - 0.10), bevel=0.010, mat=m_metal, col=col)
 
 
-# ================== 15 件实拍高模 + 真实物理布料家具 ==================
+# ================== 18 件实拍高模 + 真实物理布料家具（严格 1:1 真实家装尺度） ==================
 
 def build_sofa_nordic_linen(col):
-    """直排大四人位北欧羽绒棉麻沙发：3.20 × 1.02 × 0.85m（物理充气抱枕 + 滚边坐垫 + 搭毯）"""
+    """直排北欧羽绒棉麻大三人沙发：2.56 × 0.92 × 0.80m（物理充气抱枕 + 滚边坐垫 + 搭毯）"""
     m_wood = make_mat("Wood", (0.68, 0.51, 0.34, 1.0), roughness=0.46)
     m_fab = make_mat("Fabric", (0.88, 0.84, 0.78, 1.0), roughness=0.92)
     m_piping = make_mat("Fabric_Piping", (0.80, 0.75, 0.68, 1.0), roughness=0.90)
@@ -565,157 +565,154 @@ def build_sofa_nordic_linen(col):
     m_fab_p2 = make_mat("Fabric_Pillow2", (0.44, 0.52, 0.46, 1.0), roughness=0.88)
     m_throw = make_mat("Fabric_Throw", (0.76, 0.69, 0.60, 1.0), roughness=0.94)
 
-    add_bevel_box("BaseRail", (3.14, 0.96, 0.085), (0, 0, 0.19), bevel=0.015, mat=m_wood, col=col)
-    for lx in (-1.42, -0.48, 0.48, 1.42):
-        for ly in (-0.36, 0.36):
+    add_bevel_box("BaseRail", (2.50, 0.86, 0.075), (0, 0, 0.18), bevel=0.014, mat=m_wood, col=col)
+    for lx in (-1.12, -0.38, 0.38, 1.12):
+        for ly in (-0.33, 0.33):
             rx = -0.07 if ly < 0 else 0.07
             ry = -0.06 if lx < 0 else 0.06
-            add_cylinder("Leg", 0.015, 0.025, 0.18, (lx, ly, 0.085), rot=(rx, ry, 0), mat=m_wood, col=col)
+            add_cylinder("Leg", 0.014, 0.022, 0.17, (lx, ly, 0.082), rot=(rx, ry, 0), mat=m_wood, col=col)
 
-    for idx, x in enumerate((-0.96, 0.0, 0.96)):
+    for idx, x in enumerate((-0.76, 0.0, 0.76)):
         add_plush_cushion(
-            f"SeatCushion_{idx}", (0.945, 0.92, 0.205), (x, -0.04, 0.33),
-            mat=m_fab, col=col, puff=0.038, dimple=0.015, wrinkle=0.007, subsurf=1, seed=idx + 1.2, piping_mat=m_piping,
+            f"SeatCushion_{idx}", (0.75, 0.82, 0.19), (x, -0.04, 0.31),
+            mat=m_fab, col=col, puff=0.032, dimple=0.012, wrinkle=0.006, subsurf=1, seed=idx + 1.2, piping_mat=m_piping,
         )
         add_plush_cushion(
-            f"BackCushion_{idx}", (0.925, 0.22, 0.45), (x, 0.27, 0.63), rot=(0.17, 0, 0),
-            mat=m_fab, col=col, puff=0.038, dimple=0.010, wrinkle=0.008, subsurf=1, seed=idx + 4.5,
+            f"BackCushion_{idx}", (0.74, 0.20, 0.42), (x, 0.24, 0.58), rot=(0.17, 0, 0),
+            mat=m_fab, col=col, puff=0.032, dimple=0.008, wrinkle=0.007, subsurf=1, seed=idx + 4.5,
         )
 
-    add_bevel_box("BackShell", (3.18, 0.16, 0.49), (0, 0.42, 0.51), bevel=0.042, mat=m_fab, col=col, subsurf=1)
-    for x in (-1.51, 1.51):
-        add_plush_cushion(f"Armrest_{x}", (0.185, 0.98, 0.45), (x, 0, 0.45), mat=m_fab, col=col, puff=0.014, dimple=0.0, wrinkle=0.003, subsurf=1)
+    add_bevel_box("BackShell", (2.54, 0.14, 0.46), (0, 0.38, 0.48), bevel=0.038, mat=m_fab, col=col, subsurf=1)
+    for x in (-1.20, 1.20):
+        add_plush_cushion(f"Armrest_{x}", (0.16, 0.88, 0.42), (x, 0, 0.42), mat=m_fab, col=col, puff=0.012, dimple=0.0, wrinkle=0.003, subsurf=1)
 
-    # 3 只 Blender 真实物理布料充气抱枕
-    add_cloth_inflated_pillow("Pillow1", 0.46, 0.18, 0.46, (-1.20, 0.06, 0.59), rot=(0.24, 0.08, -0.44), mat=m_fab_p1, col=col, pressure=3.4)
-    add_cloth_inflated_pillow("Pillow2", 0.43, 0.17, 0.43, (1.20, 0.06, 0.58), rot=(0.20, -0.06, 0.38), mat=m_fab_p2, col=col, pressure=3.3)
-    add_cloth_inflated_pillow("Pillow3", 0.48, 0.15, 0.31, (-0.82, 0.04, 0.52), rot=(0.28, -0.04, -0.15), mat=m_throw, col=col, pressure=2.9)
-    add_draped_throw_blanket("ArmThrow", (1.49, -0.08, 0.68), rot=(0, 0, 0.06), width=0.52, span_y=0.32, drop=0.38, mat=m_throw, col=col)
+    add_cloth_inflated_pillow("Pillow1", 0.42, 0.16, 0.42, (-0.95, 0.05, 0.55), rot=(0.24, 0.08, -0.44), mat=m_fab_p1, col=col, pressure=3.4)
+    add_cloth_inflated_pillow("Pillow2", 0.40, 0.15, 0.40, (0.95, 0.05, 0.54), rot=(0.20, -0.06, 0.38), mat=m_fab_p2, col=col, pressure=3.3)
+    add_cloth_inflated_pillow("Pillow3", 0.44, 0.13, 0.28, (-0.64, 0.03, 0.49), rot=(0.28, -0.04, -0.15), mat=m_throw, col=col, pressure=2.9)
+    add_draped_throw_blanket("ArmThrow", (1.19, -0.07, 0.63), rot=(0, 0, 0.06), width=0.46, span_y=0.28, drop=0.34, mat=m_throw, col=col)
 
 
 def build_sofa_modular_boucle(col):
-    """意式云朵带贵妃榻 L 型模块大沙发：3.30 × 1.72 × 0.80m"""
+    """意式云朵带贵妃榻 L 型模块沙发：2.76 × 1.52 × 0.76m"""
     m_body = make_mat("Body", (0.24, 0.22, 0.20, 1.0), roughness=0.78)
     m_fab = make_mat("Fabric", (0.93, 0.91, 0.87, 1.0), roughness=0.95)
     m_fab2 = make_mat("Fabric_Bolster", (0.76, 0.68, 0.58, 1.0), roughness=0.92)
     m_fab3 = make_mat("Fabric_Accent", (0.64, 0.40, 0.29, 1.0), roughness=0.88)
 
-    add_bevel_box("PlinthMain", (3.16, 0.98, 0.065), (0, 0, 0.032), bevel=0.014, mat=m_body, col=col)
-    add_bevel_box("ChaisePlinth", (1.06, 1.60, 0.065), (-1.02, -0.32, 0.032), bevel=0.014, mat=m_body, col=col)
+    add_bevel_box("PlinthMain", (2.64, 0.88, 0.06), (0, 0, 0.03), bevel=0.012, mat=m_body, col=col)
+    add_bevel_box("ChaisePlinth", (0.92, 1.44, 0.06), (-0.86, -0.28, 0.03), bevel=0.012, mat=m_body, col=col)
 
-    for idx, x in enumerate((0.0, 1.02)):
-        add_plush_cushion(f"CloudSeat_{idx}", (1.02, 1.04, 0.32), (x, -0.03, 0.23), mat=m_fab, col=col, puff=0.048, dimple=0.015, wrinkle=0.008, subsurf=1, seed=idx + 2.0)
-        add_plush_cushion(f"CloudBack_{idx}", (1.00, 0.31, 0.43), (x, 0.36, 0.55), rot=(0.12, 0, 0), mat=m_fab, col=col, puff=0.042, dimple=0.008, wrinkle=0.007, subsurf=1, seed=idx + 5.0)
+    for idx, x in enumerate((0.0, 0.86)):
+        add_plush_cushion(f"CloudSeat_{idx}", (0.86, 0.92, 0.29), (x, -0.02, 0.21), mat=m_fab, col=col, puff=0.040, dimple=0.014, wrinkle=0.007, subsurf=1, seed=idx + 2.0)
+        add_plush_cushion(f"CloudBack_{idx}", (0.85, 0.27, 0.40), (x, 0.32, 0.51), rot=(0.12, 0, 0), mat=m_fab, col=col, puff=0.036, dimple=0.008, wrinkle=0.006, subsurf=1, seed=idx + 5.0)
 
-    add_plush_cushion("ChaiseSeat", (1.12, 1.70, 0.32), (-1.02, -0.35, 0.23), mat=m_fab, col=col, puff=0.052, dimple=0.016, wrinkle=0.009, subsurf=1, seed=7.1)
-    add_plush_cushion("ChaiseBack", (1.10, 0.31, 0.43), (-1.02, 0.36, 0.55), rot=(0.12, 0, 0), mat=m_fab, col=col, puff=0.042, dimple=0.008, wrinkle=0.007, subsurf=1, seed=8.3)
-    for x in (-1.56, 1.56):
-        add_plush_cushion(f"CloudArm_{x}", (0.28, 1.02, 0.48), (x, 0.0, 0.33), mat=m_fab, col=col, puff=0.032, dimple=0.0, wrinkle=0.005, subsurf=1, seed=9.0)
+    add_plush_cushion("ChaiseSeat", (0.95, 1.50, 0.29), (-0.86, -0.31, 0.21), mat=m_fab, col=col, puff=0.044, dimple=0.015, wrinkle=0.008, subsurf=1, seed=7.1)
+    add_plush_cushion("ChaiseBack", (0.94, 0.27, 0.40), (-0.86, 0.32, 0.51), rot=(0.12, 0, 0), mat=m_fab, col=col, puff=0.036, dimple=0.008, wrinkle=0.006, subsurf=1, seed=8.3)
+    for x in (-1.30, 1.30):
+        add_plush_cushion(f"CloudArm_{x}", (0.24, 0.90, 0.44), (x, 0.0, 0.30), mat=m_fab, col=col, puff=0.026, dimple=0.0, wrinkle=0.004, subsurf=1, seed=9.0)
 
-    add_cloth_inflated_pillow("CloudPillow1", 0.52, 0.16, 0.34, (-0.98, 0.07, 0.53), rot=(0.24, 0, -0.14), mat=m_fab2, col=col, pressure=3.1)
-    add_cloth_inflated_pillow("CloudPillow2", 0.46, 0.17, 0.46, (1.12, 0.07, 0.56), rot=(0.22, 0, 0.34), mat=m_fab3, col=col, pressure=3.4)
+    add_cloth_inflated_pillow("CloudPillow1", 0.46, 0.14, 0.30, (-0.82, 0.06, 0.49), rot=(0.24, 0, -0.14), mat=m_fab2, col=col, pressure=3.1)
+    add_cloth_inflated_pillow("CloudPillow2", 0.42, 0.15, 0.42, (0.94, 0.06, 0.52), rot=(0.22, 0, 0.34), mat=m_fab3, col=col, pressure=3.4)
 
 
 def build_sofa_midcentury_leather(col):
-    """中古焦糖鞍革宽体大三人沙发：2.96 × 0.98 × 0.85m"""
+    """中古焦糖头层真皮三人沙发：2.46 × 0.90 × 0.80m"""
     m_wood = make_mat("Wood_Walnut", (0.34, 0.22, 0.15, 1.0), roughness=0.38)
     m_fab = make_mat("Fabric_Leather", (0.58, 0.31, 0.19, 1.0), roughness=0.40, metallic=0.04)
     m_metal = make_mat("Metal", (0.80, 0.66, 0.36, 1.0), roughness=0.22, metallic=0.90)
     m_throw = make_mat("Fabric_Throw", (0.86, 0.82, 0.75, 1.0), roughness=0.92)
 
-    add_bevel_box("WalnutDeck", (2.92, 0.94, 0.08), (0, 0, 0.22), bevel=0.014, mat=m_wood, col=col)
-    for x in (-1.45, 1.45):
-        add_bevel_box("SidePanel", (0.065, 0.94, 0.46), (x, 0, 0.45), bevel=0.014, mat=m_wood, col=col)
-        add_cylinder("LegF", 0.016, 0.025, 0.23, (x, -0.38, 0.11), rot=(-0.08, 0, 0), mat=m_wood, col=col)
-        add_cylinder("LegB", 0.016, 0.025, 0.23, (x, 0.38, 0.11), rot=(0.08, 0, 0), mat=m_wood, col=col)
-        add_cylinder("CapF", 0.016, 0.019, 0.05, (x, -0.39, 0.025), mat=m_metal, col=col)
-        add_cylinder("CapB", 0.016, 0.019, 0.05, (x, 0.39, 0.025), mat=m_metal, col=col)
+    add_bevel_box("WalnutDeck", (2.42, 0.86, 0.075), (0, 0, 0.21), bevel=0.014, mat=m_wood, col=col)
+    for x in (-1.20, 1.20):
+        add_bevel_box("SidePanel", (0.058, 0.86, 0.42), (x, 0, 0.42), bevel=0.012, mat=m_wood, col=col)
+        add_cylinder("LegF", 0.015, 0.022, 0.21, (x, -0.34, 0.105), rot=(-0.08, 0, 0), mat=m_wood, col=col)
+        add_cylinder("LegB", 0.015, 0.022, 0.21, (x, 0.34, 0.105), rot=(0.08, 0, 0), mat=m_wood, col=col)
+        add_cylinder("CapF", 0.015, 0.018, 0.045, (x, -0.35, 0.022), mat=m_metal, col=col)
+        add_cylinder("CapB", 0.015, 0.018, 0.045, (x, 0.35, 0.022), mat=m_metal, col=col)
 
-    for idx, x in enumerate((-0.91, 0.0, 0.91)):
-        add_plush_cushion(f"LeatherSeat_{idx}", (0.90, 0.90, 0.21), (x, -0.03, 0.36), mat=m_fab, col=col, puff=0.030, dimple=0.014, wrinkle=0.005, subsurf=1, seed=idx + 1.5)
-        add_plush_cushion(f"LeatherBack_{idx}", (0.89, 0.20, 0.44), (x, 0.30, 0.64), rot=(0.16, 0, 0), mat=m_fab, col=col, puff=0.032, dimple=0.010, wrinkle=0.006, subsurf=1, seed=idx + 6.1)
-    for x in (-1.33, 1.33):
-        add_cylinder("Bolster", 0.09, 0.09, 0.78, (x, -0.02, 0.54), rot=(math.pi / 2.0, 0, 0), bevel=0.024, mat=m_fab, col=col)
-    add_cloth_inflated_pillow("LeatherThrowPillow", 0.44, 0.16, 0.44, (1.06, 0.05, 0.60), rot=(0.22, -0.06, 0.34), mat=m_throw, col=col, pressure=3.2)
+    for idx, x in enumerate((-0.75, 0.0, 0.75)):
+        add_plush_cushion(f"LeatherSeat_{idx}", (0.74, 0.82, 0.19), (x, -0.03, 0.34), mat=m_fab, col=col, puff=0.026, dimple=0.012, wrinkle=0.005, subsurf=1, seed=idx + 1.5)
+        add_plush_cushion(f"LeatherBack_{idx}", (0.73, 0.18, 0.41), (x, 0.27, 0.60), rot=(0.16, 0, 0), mat=m_fab, col=col, puff=0.028, dimple=0.009, wrinkle=0.005, subsurf=1, seed=idx + 6.1)
+    for x in (-1.10, 1.10):
+        add_cylinder("Bolster", 0.08, 0.08, 0.70, (x, -0.02, 0.50), rot=(math.pi / 2.0, 0, 0), bevel=0.020, mat=m_fab, col=col)
+    add_cloth_inflated_pillow("LeatherThrowPillow", 0.40, 0.14, 0.40, (0.86, 0.04, 0.56), rot=(0.22, -0.06, 0.34), mat=m_throw, col=col, pressure=3.2)
 
 
 def build_table_oak_oval(col):
-    """Poly Haven 实拍圆弧爵士白大理石雕塑茶几（1.28m Ø）+ 实拍陶瓷花瓶与多肉盆栽"""
+    """Poly Haven 实拍圆弧爵士白大理石雕塑茶几（真实标准 88cm Ø × 38cm 高）+ 实拍陶瓷花瓶与多肉盆栽"""
     import_polyhaven_asset(
         "coffee_table_round_01",
         col,
-        target_size=(1.28, 1.28, 0.42),
+        target_size=(0.88, 0.88, 0.38),
         loc=(0.0, 0.0, 0.0),
         mat_rename={"*": "Body_MarbleCoffeeTable"},
     )
-    # 实拍陶瓷花瓶 + 实拍白陶多肉盆栽 + 精装画册摆件
-    import_polyhaven_asset("ceramic_vase_01", col, uniform_scale=0.78, loc=(0.22, 0.10, 0.42))
-    import_polyhaven_asset("potted_plant_04", col, uniform_scale=0.88, loc=(-0.22, -0.14, 0.42))
+    import_polyhaven_asset("ceramic_vase_01", col, uniform_scale=0.62, loc=(0.16, 0.08, 0.38))
+    import_polyhaven_asset("potted_plant_04", col, uniform_scale=0.68, loc=(-0.15, -0.10, 0.38))
     m_book = make_mat("Metal_Book", (0.90, 0.87, 0.81, 1.0), roughness=0.74)
     m_book2 = make_mat("Metal_Book2", (0.28, 0.33, 0.31, 1.0), roughness=0.70)
-    add_bevel_box("ArtBook1", (0.32, 0.24, 0.028), (-0.18, 0.16, 0.434), rot=(0, 0, 0.22), bevel=0.003, mat=m_book2, col=col)
-    add_bevel_box("ArtBook2", (0.27, 0.20, 0.020), (-0.17, 0.17, 0.458), rot=(0, 0, -0.06), bevel=0.003, mat=m_book, col=col)
+    add_bevel_box("ArtBook1", (0.26, 0.19, 0.022), (-0.13, 0.12, 0.391), rot=(0, 0, 0.22), bevel=0.003, mat=m_book2, col=col)
+    add_bevel_box("ArtBook2", (0.22, 0.16, 0.016), (-0.12, 0.13, 0.410), rot=(0, 0, -0.06), bevel=0.003, mat=m_book, col=col)
 
 
 def build_table_walnut_slab(col):
-    """Poly Haven 实拍现代橡木人字嵌石大茶几（1.42 × 0.72 × 0.40m）+ 实拍瓷瓶与多肉"""
+    """Poly Haven 实拍现代橡木人字嵌石茶几（真实标准 118 × 62 × 38cm）+ 实拍瓷瓶与多肉"""
     import_polyhaven_asset(
         "modern_coffee_table_01",
         col,
-        target_size=(0.72, 1.42, 0.40),
+        target_size=(0.62, 1.18, 0.38),
         rot_z=math.pi / 2.0,
         loc=(0.0, 0.0, 0.0),
         mat_rename={"*": "Wood_ModernCoffeeTable"},
     )
-    import_polyhaven_asset("ceramic_vase_01", col, uniform_scale=0.76, loc=(0.28, 0.06, 0.40))
-    import_polyhaven_asset("potted_plant_04", col, uniform_scale=0.85, loc=(-0.30, -0.05, 0.40))
+    import_polyhaven_asset("ceramic_vase_01", col, uniform_scale=0.62, loc=(0.24, 0.05, 0.38))
+    import_polyhaven_asset("potted_plant_04", col, uniform_scale=0.68, loc=(-0.24, -0.04, 0.38))
 
 
 def build_table_glass_chrome(col):
-    """包豪斯玻璃镀铬雕塑茶几：1.44 × 0.80 × 0.38m（严格仅含 Glass & Chrome）"""
+    """包豪斯玻璃镀铬雕塑茶几：116 × 64 × 36cm（严格仅含 Glass & Chrome）"""
     m_glass = make_mat("Glass", (0.85, 0.90, 0.91, 1.0), roughness=0.06, metallic=0.10, alpha=0.40)
     m_chrome = make_mat("Chrome", (0.88, 0.90, 0.92, 1.0), roughness=0.10, metallic=0.95)
 
-    add_bevel_box("GlassTop", (1.44, 0.80, 0.022), (0, 0, 0.38), bevel=0.006, segments=2, mat=m_glass, col=col)
-    add_bevel_box("GlassShelf", (1.16, 0.60, 0.016), (0, 0, 0.135), bevel=0.004, segments=2, mat=m_glass, col=col)
-    for x in (-0.61, 0.61):
+    add_bevel_box("GlassTop", (1.16, 0.64, 0.020), (0, 0, 0.36), bevel=0.005, segments=2, mat=m_glass, col=col)
+    add_bevel_box("GlassShelf", (0.94, 0.48, 0.015), (0, 0, 0.13), bevel=0.004, segments=2, mat=m_glass, col=col)
+    for x in (-0.49, 0.49):
         add_tube_curve(
             f"ChromeFrame_{x}",
-            [(x, -0.36, 0.36), (x, -0.36, 0.018), (x, 0.36, 0.018), (x, 0.36, 0.36), (x, -0.36, 0.36)],
-            radius=0.016,
+            [(x, -0.29, 0.34), (x, -0.29, 0.016), (x, 0.29, 0.016), (x, 0.29, 0.34), (x, -0.29, 0.34)],
+            radius=0.014,
             mat=m_chrome,
             col=col,
         )
-    for y in (-0.28, 0.28):
-        add_cylinder("TieBar", 0.011, 0.011, 1.22, (0, y, 0.128), rot=(0, math.pi / 2.0, 0), mat=m_chrome, col=col)
+    for y in (-0.22, 0.22):
+        add_cylinder("TieBar", 0.010, 0.010, 0.98, (0, y, 0.125), rot=(0, math.pi / 2.0, 0), mat=m_chrome, col=col)
 
 
 def build_table_dining_oak(col):
-    """大尺度实木餐桌（1.68 × 0.92 × 0.75m）+ 4 把 Poly Haven 实拍拉扣真皮餐椅 + 实拍瓷瓶多肉"""
+    """标准实木四人餐桌（148 × 84 × 75cm，舒展适配 2.96×2.34m 餐厅）+ 4 把实拍拉扣真皮餐椅"""
     m_wood = make_mat("Wood", (0.74, 0.58, 0.41, 1.0), roughness=0.44)
     m_runner = make_mat("Fabric_Runner", (0.85, 0.82, 0.76, 1.0), roughness=0.92)
 
-    add_bevel_box("DiningTop", (1.68, 0.92, 0.046), (0, 0, 0.74), bevel=0.018, segments=3, mat=m_wood, col=col)
-    add_bevel_box("DiningApron", (1.44, 0.72, 0.045), (0, 0, 0.695), bevel=0.008, mat=m_wood, col=col)
-    for lx, ly in ((-0.71, -0.36), (0.71, -0.36), (-0.71, 0.36), (0.71, 0.36)):
-        add_cylinder("TableLeg", 0.019, 0.028, 0.72, (lx, ly, 0.36), mat=m_wood, col=col)
+    add_bevel_box("DiningTop", (1.48, 0.84, 0.040), (0, 0, 0.73), bevel=0.015, segments=3, mat=m_wood, col=col)
+    add_bevel_box("DiningApron", (1.28, 0.66, 0.042), (0, 0, 0.69), bevel=0.008, mat=m_wood, col=col)
+    for lx, ly in ((-0.62, -0.32), (0.62, -0.32), (-0.62, 0.32), (0.62, 0.32)):
+        add_cylinder("TableLeg", 0.017, 0.025, 0.71, (lx, ly, 0.355), mat=m_wood, col=col)
 
-    add_bevel_box("TableRunner", (1.70, 0.34, 0.006), (0, 0, 0.765), bevel=0.002, mat=m_runner, col=col)
-    import_polyhaven_asset("ceramic_vase_01", col, uniform_scale=0.88, loc=(-0.10, 0.02, 0.768))
-    import_polyhaven_asset("potted_plant_04", col, uniform_scale=0.85, loc=(0.24, -0.04, 0.768))
+    add_bevel_box("TableRunner", (1.50, 0.30, 0.005), (0, 0, 0.752), bevel=0.002, mat=m_runner, col=col)
+    import_polyhaven_asset("ceramic_vase_01", col, uniform_scale=0.68, loc=(-0.08, 0.02, 0.755))
+    import_polyhaven_asset("potted_plant_04", col, uniform_scale=0.68, loc=(0.20, -0.03, 0.755))
 
-    # 4 把 Poly Haven 实拍高精拉扣真皮餐椅（围绕餐桌自然微角度摆放）
     chair_specs = [
-        (-0.44, 0.58, 0.06),
-        (0.44, 0.57, -0.05),
-        (-0.43, -0.58, math.pi - 0.05),
-        (0.45, -0.57, math.pi + 0.07),
+        (-0.37, 0.52, 0.05),
+        (0.37, 0.51, -0.04),
+        (-0.36, -0.52, math.pi - 0.05),
+        (0.38, -0.51, math.pi + 0.06),
     ]
     for cx, cy, rz in chair_specs:
         import_polyhaven_asset(
             "dining_chair_02",
             col,
-            uniform_scale=0.96,
+            target_size=(0.48, 0.52, 0.82),
             loc=(cx, cy, 0.0),
             rot_z=rz,
             mat_rename={"*": "Fabric_DiningChair"},
@@ -723,50 +720,50 @@ def build_table_dining_oak(col):
 
 
 def build_chair_lounge_cognac(col):
-    """Poly Haven 实拍中古曲木真皮褶皱旋转休闲椅（0.87 × 1.02 × 1.00m）"""
+    """Poly Haven 实拍中古曲木真皮旋转休闲椅（精确标准尺度 76 × 80 × 86cm）"""
     import_polyhaven_asset(
         "mid_century_lounge_chair",
         col,
-        uniform_scale=0.86,
+        target_size=(0.76, 0.80, 0.86),
         loc=(0.0, 0.0, 0.0),
         mat_rename={"*": "Fabric_MidCenturyLeather"},
     )
 
 
 def build_chair_sculpted_barrel(col):
-    """Poly Haven 实拍实木框架真皮单人扶手椅（0.76 × 0.91 × 0.94m）"""
+    """Poly Haven 实拍实木框架真皮扶手椅（精确标准尺度 70 × 78 × 82cm）"""
     import_polyhaven_asset(
         "modern_arm_chair_01",
         col,
-        uniform_scale=0.92,
+        target_size=(0.70, 0.78, 0.82),
         loc=(0.0, 0.0, 0.0),
         mat_rename={"legs": "Wood_ArmchairFrame", "pillow": "Fabric_ArmchairLeather"},
     )
 
 
 def build_lamp_arch_brass(col):
-    """大客厅真实高度钓鱼拱形黄铜落地灯：高 2.06m，洞石底座 + 百褶棉麻灯罩"""
+    """现代极简钓鱼拱形黄铜落地灯：标准高 186cm，纤细 34cm 百褶灯罩 + 洞石底座"""
     m_body = make_mat("Body", (0.85, 0.82, 0.76, 1.0), roughness=0.66)
     m_metal = make_mat("Metal", (0.80, 0.66, 0.36, 1.0), roughness=0.22, metallic=0.88)
     m_fab = make_mat("Fabric", (0.97, 0.94, 0.88, 1.0), roughness=0.84, emission=(1.0, 0.88, 0.66, 1.0), emission_strength=0.45)
     m_bulb = make_mat("Metal_Bulb", (1.0, 0.95, 0.84, 1.0), roughness=0.2, emission=(1.0, 0.92, 0.74, 1.0), emission_strength=2.8)
 
-    add_cylinder("StoneBase", 0.22, 0.21, 0.13, (0, 0, 0.065), segs=44, bevel=0.015, mat=m_body, col=col)
+    add_cylinder("StoneBase", 0.17, 0.16, 0.11, (0, 0, 0.055), segs=44, bevel=0.012, mat=m_body, col=col)
     add_tube_curve(
         "BrassArc",
-        [(0, 0.0, 0.11), (0, 0.02, 1.32), (0, -0.14, 2.08), (0, -0.58, 2.12), (0, -0.82, 1.82)],
-        radius=0.014,
+        [(0, 0.0, 0.10), (0, 0.02, 1.18), (0, -0.12, 1.84), (0, -0.46, 1.87), (0, -0.66, 1.62)],
+        radius=0.011,
         mat=m_metal,
         col=col,
     )
     bm = bmesh.new()
     segs = 64
-    r_top, r_bot, h_top, h_bot, t = 0.16, 0.235, 1.82, 1.54, 0.007
-    cy = -0.82
+    r_top, r_bot, h_top, h_bot, t = 0.125, 0.172, 1.62, 1.40, 0.006
+    cy = -0.66
     t_out, b_out, t_in, b_in = [], [], [], []
     for i in range(segs):
         a = (i / segs) * math.pi * 2.0
-        pleat = 1.0 + 0.028 * math.sin(a * 32.0)
+        pleat = 1.0 + 0.026 * math.sin(a * 32.0)
         ca, sa = math.cos(a), math.sin(a)
         t_out.append(bm.verts.new((ca * r_top * pleat, cy + sa * r_top * pleat, h_top)))
         b_out.append(bm.verts.new((ca * r_bot * pleat, cy + sa * r_bot * pleat, h_bot)))
@@ -780,81 +777,81 @@ def build_lamp_arch_brass(col):
         bm.faces.new((b_in[i], b_in[j], b_out[j], b_out[i]))
     create_obj_from_bm("DrumShade", bm, m_fab, col, smooth=True)
     bm_b = bmesh.new()
-    bmesh.ops.create_icosphere(bm_b, subdivisions=2, radius=0.048, matrix=Matrix.Translation((0, cy, 1.70)))
+    bmesh.ops.create_icosphere(bm_b, subdivisions=2, radius=0.040, matrix=Matrix.Translation((0, cy, 1.52)))
     create_obj_from_bm("Bulb", bm_b, m_bulb, col, smooth=True)
 
 
 def build_lamp_cylinder_paper(col):
-    """日式雕塑和纸木框落地灯：高 1.76m"""
+    """日式雕塑和纸木框落地灯：高 158cm"""
     m_wood = make_mat("Wood", (0.40, 0.27, 0.19, 1.0), roughness=0.46)
     m_fab = make_mat("Fabric", (0.96, 0.93, 0.87, 1.0), roughness=0.92, emission=(1.0, 0.89, 0.70, 1.0), emission_strength=0.48)
 
-    add_bevel_box("Base", (0.38, 0.38, 0.05), (0, 0, 0.025), bevel=0.008, mat=m_wood, col=col)
-    add_bevel_box("Cap", (0.34, 0.34, 0.032), (0, 0, 1.74), bevel=0.006, mat=m_wood, col=col)
-    for lx, ly in ((-0.155, -0.155), (0.155, -0.155), (-0.155, 0.155), (0.155, 0.155)):
-        add_cylinder("Dowel", 0.012, 0.012, 1.72, (lx, ly, 0.88), mat=m_wood, col=col)
-    add_cylinder("PaperTube", 0.145, 0.145, 1.64, (0, 0, 0.88), segs=40, bevel=0.014, mat=m_fab, col=col)
+    add_bevel_box("Base", (0.32, 0.32, 0.045), (0, 0, 0.022), bevel=0.008, mat=m_wood, col=col)
+    add_bevel_box("Cap", (0.29, 0.29, 0.028), (0, 0, 1.56), bevel=0.006, mat=m_wood, col=col)
+    for lx, ly in ((-0.13, -0.13), (0.13, -0.13), (-0.13, 0.13), (0.13, 0.13)):
+        add_cylinder("Dowel", 0.010, 0.010, 1.54, (lx, ly, 0.79), mat=m_wood, col=col)
+    add_cylinder("PaperTube", 0.125, 0.125, 1.48, (0, 0, 0.79), segs=40, bevel=0.012, mat=m_fab, col=col)
 
 
 def build_cabinet_oak_media(col):
-    """Poly Haven 实拍弧形竖格栅卷帘实木电视柜（2.74m）+ 85 寸画框艺术 OLED 电视 + 声霸 + 实拍瓷瓶"""
+    """Poly Haven 实拍弧形竖格栅实木电视柜（真实 220 × 42 × 44cm）+ 75 寸画框艺术电视 + 实拍瓷瓶"""
     m_metal = make_mat("Metal", (0.14, 0.14, 0.15, 1.0), roughness=0.28, metallic=0.72)
     m_screen = make_mat("Metal_Screen", (0.95, 0.94, 0.91, 1.0), roughness=0.18, metallic=0.08)
 
     import_polyhaven_asset(
         "modern_wooden_cabinet",
         col,
-        target_size=(2.74, 0.48, 0.50),
+        target_size=(2.20, 0.42, 0.44),
         loc=(0.0, 0.0, 0.0),
         mat_rename={"*": "Wood_TambourCabinet"},
     )
-    add_tv_art_unit(col, 0.06, 1.24, m_metal, m_screen)
-    import_polyhaven_asset("ceramic_vase_01", col, uniform_scale=0.86, loc=(-1.12, -0.02, 0.50))
-    import_polyhaven_asset("potted_plant_04", col, uniform_scale=0.88, loc=(1.10, -0.04, 0.50))
+    add_tv_art_unit(col, 0.05, 1.12, m_metal, m_screen)
+    import_polyhaven_asset("ceramic_vase_01", col, uniform_scale=0.68, loc=(-0.92, -0.02, 0.44))
+    import_polyhaven_asset("potted_plant_04", col, uniform_scale=0.68, loc=(0.90, -0.03, 0.44))
 
 
 def build_cabinet_walnut_credenza(col):
-    """大客厅 2.80m 胡桃木中古电视柜 + 85 寸画框艺术电视 + 实拍瓷瓶"""
+    """胡桃木中古长电视柜（224 × 42 × 44cm）+ 75 寸画框艺术电视 + 实拍瓷瓶"""
     m_wood = make_mat("Wood_Walnut", (0.39, 0.26, 0.18, 1.0), roughness=0.40)
     m_body = make_mat("Body", (0.32, 0.21, 0.14, 1.0), roughness=0.46)
     m_brass = make_mat("Metal", (0.79, 0.65, 0.36, 1.0), roughness=0.22, metallic=0.88)
     m_metal_dark = make_mat("Metal_Frame", (0.14, 0.14, 0.15, 1.0), roughness=0.28, metallic=0.72)
     m_screen = make_mat("Metal_Screen", (0.95, 0.94, 0.91, 1.0), roughness=0.18, metallic=0.08)
 
-    add_bevel_box("WalnutBody", (2.80, 0.46, 0.38), (0, 0, 0.35), bevel=0.016, mat=m_wood, col=col)
-    for x in (-0.98, -0.33, 0.33, 0.98):
-        add_bevel_box("Door", (0.63, 0.022, 0.30), (x, -0.232, 0.35), bevel=0.006, mat=m_body, col=col)
-        add_cylinder("Pull", 0.008, 0.008, 0.14, (x, -0.252, 0.40), rot=(0, math.pi / 2.0, 0), mat=m_brass, col=col)
-    for lx in (-1.22, -0.40, 0.40, 1.22):
-        for ly in (-0.17, 0.17):
-            add_cylinder("Leg", 0.013, 0.020, 0.17, (lx, ly, 0.085), mat=m_wood, col=col)
-    add_tv_art_unit(col, 0.06, 1.24, m_metal_dark, m_screen)
-    import_polyhaven_asset("ceramic_vase_01", col, uniform_scale=0.82, loc=(-1.12, -0.02, 0.54))
+    add_bevel_box("WalnutBody", (2.24, 0.42, 0.32), (0, 0, 0.28), bevel=0.014, mat=m_wood, col=col)
+    for x in (-0.80, -0.27, 0.27, 0.80):
+        add_bevel_box("Door", (0.50, 0.020, 0.25), (x, -0.212, 0.28), bevel=0.005, mat=m_body, col=col)
+        add_cylinder("Pull", 0.007, 0.007, 0.12, (x, -0.228, 0.32), rot=(0, math.pi / 2.0, 0), mat=m_brass, col=col)
+    for lx in (-0.98, -0.32, 0.32, 0.98):
+        for ly in (-0.15, 0.15):
+            add_cylinder("Leg", 0.012, 0.018, 0.14, (lx, ly, 0.07), mat=m_wood, col=col)
+    add_tv_art_unit(col, 0.05, 1.12, m_metal_dark, m_screen)
+    import_polyhaven_asset("ceramic_vase_01", col, uniform_scale=0.66, loc=(-0.92, -0.02, 0.44))
 
 
 def add_bedside_nightstands(col, bed_w, bed_l, m_wood, m_lamp_shade, m_brass, m_accent):
     for side in (-1, 1):
-        nx = side * (bed_w / 2.0 + 0.32)
-        ny = bed_l / 2.0 - 0.25
-        add_bevel_box("Nightstand", (0.48, 0.42, 0.44), (nx, ny, 0.28), bevel=0.014, mat=m_wood, col=col)
-        add_bevel_box("NSDrawer", (0.43, 0.018, 0.18), (nx, ny - 0.212, 0.36), bevel=0.004, mat=m_wood, col=col)
-        add_cylinder("NSPull", 0.007, 0.007, 0.10, (nx, ny - 0.228, 0.37), rot=(0, math.pi / 2.0, 0), mat=m_brass, col=col)
-        for lx in (-0.18, 0.18):
-            for ly in (-0.15, 0.15):
-                add_cylinder("NSLeg", 0.012, 0.015, 0.08, (nx + lx, ny + ly, 0.04), mat=m_wood, col=col)
+        nx = side * (bed_w / 2.0 + 0.27)
+        ny = bed_l / 2.0 - 0.23
+        add_bevel_box("Nightstand", (0.44, 0.38, 0.42), (nx, ny, 0.27), bevel=0.012, mat=m_wood, col=col)
+        add_bevel_box("NSDrawer", (0.39, 0.016, 0.16), (nx, ny - 0.192, 0.34), bevel=0.004, mat=m_wood, col=col)
+        add_cylinder("NSPull", 0.006, 0.006, 0.09, (nx, ny - 0.206, 0.35), rot=(0, math.pi / 2.0, 0), mat=m_brass, col=col)
+        for lx in (-0.16, 0.16):
+            for ly in (-0.13, 0.13):
+                add_cylinder("NSLeg", 0.011, 0.014, 0.08, (nx + lx, ny + ly, 0.04), mat=m_wood, col=col)
         add_lathe_vessel(
             "NSLampBase",
-            [(0.062, 0.0), (0.056, 0.03), (0.022, 0.12), (0.018, 0.22)],
-            (nx, ny + 0.04, 0.50), segs=24, mat=m_brass, col=col,
+            [(0.054, 0.0), (0.048, 0.03), (0.019, 0.11), (0.016, 0.20)],
+            (nx, ny + 0.03, 0.48), segs=24, mat=m_brass, col=col,
         )
-        add_cylinder("LampShade", 0.135, 0.098, 0.195, (nx, ny + 0.04, 0.76), segs=32, bevel=0.008, mat=m_lamp_shade, col=col)
+        add_cylinder("LampShade", 0.115, 0.085, 0.17, (nx, ny + 0.03, 0.71), segs=32, bevel=0.007, mat=m_lamp_shade, col=col)
         if side < 0:
-            add_bevel_box("BedsideBook", (0.20, 0.14, 0.024), (nx + 0.04, ny - 0.11, 0.512), rot=(0, 0, 0.22), bevel=0.003, mat=m_accent, col=col)
+            add_bevel_box("BedsideBook", (0.18, 0.13, 0.022), (nx + 0.03, ny - 0.09, 0.491), rot=(0, 0, 0.22), bevel=0.003, mat=m_accent, col=col)
 
 
 def build_bed_nordic_oak(col):
-    """主卧 1.8m 五星酒店级实木软包大床 + 物理充气五重羽绒枕 + 翻折羽绒被 + 双床头柜台灯"""
-    w, l = 1.96, 2.16
+    """主卧标准 1.8m 实木软包大床（床架 188 × 208cm，含双 44cm 床头柜总宽 282cm）"""
+    w, l = 1.88, 2.08
     m_wood = make_mat("Wood", (0.70, 0.54, 0.37, 1.0), roughness=0.46)
     m_fab_sheet = make_mat("Fabric", (0.96, 0.94, 0.90, 1.0), roughness=0.90)
     m_fab_duvet = make_mat("Fabric_Duvet", (0.86, 0.82, 0.75, 1.0), roughness=0.90)
@@ -887,8 +884,8 @@ def build_bed_nordic_oak(col):
 
 
 def build_bed_cloud_fabric(col):
-    """奶油全软包悬浮大床 + 物理充气羽绒枕 + 翻折羽绒被 + 双床头柜台灯"""
-    w, l = 1.96, 2.18
+    """奶油全软包悬浮大床（标准 1.8m 床架 188 × 208cm，含双床头柜总宽 282cm）"""
+    w, l = 1.88, 2.08
     m_body = make_mat("Body", (0.28, 0.26, 0.24, 1.0), roughness=0.78)
     m_fab = make_mat("Fabric", (0.92, 0.89, 0.85, 1.0), roughness=0.92)
     m_fab_blue = make_mat("Fabric_Duvet", (0.48, 0.56, 0.60, 1.0), roughness=0.90)
@@ -995,39 +992,39 @@ def bake_furniture_cycles_ao(col):
 
 
 def build_plant_terracotta_tree(col):
-    """Poly Haven 实拍高大陶盆观叶树（1.62m 高，叶片自然脉络 + 真实陶土花盆）"""
+    """Poly Haven 实拍陶盆观叶树（精准室内标准 56 × 56 × 138cm，精巧 32cm 陶盆）"""
     import_polyhaven_asset(
         "potted_plant_01",
         col,
-        uniform_scale=1.20,
+        target_size=(0.56, 0.56, 1.38),
         loc=(0.0, 0.0, 0.0),
         mat_rename={"pot": "Body_TerracottaPot", "leaves": "Plant_Leaves"},
     )
 
 
 def build_plant_caladium_pot(col):
-    """Poly Haven 实拍手拉胚热带斑叶盆栽（1.02m 高，叶脉清晰 + 手工宽口陶盆）"""
+    """Poly Haven 实拍热带斑叶陶盆栽（精准室内标准 48 × 48 × 88cm，精致 28cm 陶盆）"""
     import_polyhaven_asset(
         "potted_plant_02",
         col,
-        uniform_scale=1.22,
+        target_size=(0.48, 0.48, 0.88),
         loc=(0.0, 0.0, 0.0),
         mat_rename={"pot": "Body_ClayPot", "leaves": "Plant_Leaves"},
     )
 
 
 def build_plant_succulent_ceramic(col):
-    """Poly Haven 实拍极简白陶盆景（搭配高脚原木花架，总高 0.88m）"""
+    """Poly Haven 实拍极简白陶盆景（搭配高脚原木花架，总高 78cm）"""
     m_wood = make_mat("Wood_PlantStand", (0.70, 0.54, 0.37, 1.0), roughness=0.46)
-    add_cylinder("StandTop", 0.16, 0.16, 0.028, (0, 0, 0.50), segs=32, bevel=0.005, mat=m_wood, col=col)
+    add_cylinder("StandTop", 0.14, 0.14, 0.025, (0, 0, 0.44), segs=32, bevel=0.005, mat=m_wood, col=col)
     for ang_i in range(3):
         a = ang_i * (math.pi * 2.0 / 3.0)
-        add_cylinder("StandLeg", 0.013, 0.017, 0.50, (math.cos(a) * 0.13, math.sin(a) * 0.13, 0.25), rot=(math.sin(a) * 0.08, -math.cos(a) * 0.08, 0), mat=m_wood, col=col)
+        add_cylinder("StandLeg", 0.011, 0.015, 0.44, (math.cos(a) * 0.115, math.sin(a) * 0.115, 0.22), rot=(math.sin(a) * 0.08, -math.cos(a) * 0.08, 0), mat=m_wood, col=col)
     import_polyhaven_asset(
         "potted_plant_04",
         col,
-        uniform_scale=1.42,
-        loc=(0.0, 0.0, 0.514),
+        uniform_scale=1.18,
+        loc=(0.0, 0.0, 0.452),
         mat_rename={"*": "Body_CeramicSucculent"},
     )
 

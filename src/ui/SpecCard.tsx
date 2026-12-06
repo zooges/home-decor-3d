@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { getAnchorById } from '../catalog/anchors'
 import {
   ARTWORK_OPTIONS,
@@ -21,7 +22,7 @@ import { CATEGORY_LABELS, getFurnitureOrFallback } from '../catalog/furniture'
 import { getMaterialOrFallback, SURFACE_LABELS } from '../catalog/materials'
 import { getDefaultFurnitureTransform, useDecorStore } from '../store/useDecorStore'
 import type { BuiltInDecorId, CeilingLightStyle, SurfaceId } from '../types/decor'
-import { CloseIcon, UploadIcon, VrEyeIcon } from './Icons'
+import { CloseIcon, EditIcon, TrashIcon, UploadIcon, VrEyeIcon } from './Icons'
 
 const SURFACE_AREA_ESTIMATES: Record<SurfaceId, { area: string; note: string }> = {
   wall: { area: '约 251 ㎡（按 2.90m 毛坯层高扣门窗）', note: '全屋内外墙净涂刷面积，建议含 8% 涂料损耗' },
@@ -282,8 +283,26 @@ export function SpecCard() {
   const furnitureChoice = useDecorStore((s) => s.furnitureChoice)
   const furnitureTransforms = useDecorStore((s) => s.furnitureTransforms)
   const customLighting = useDecorStore((s) => s.customLighting)
+  const hiddenDecor = useDecorStore((s) => s.hiddenDecor)
+  const roomOverrides = useDecorStore((s) => s.roomOverrides)
   const setSelected = useDecorStore((s) => s.setSelected)
   const enterVrAt = useDecorStore((s) => s.enterVrAt)
+  const deleteFurniture = useDecorStore((s) => s.deleteFurniture)
+  const deleteDecor = useDecorStore((s) => s.deleteDecor)
+  const restoreDecor = useDecorStore((s) => s.restoreDecor)
+  const updateRoomOverride = useDecorStore((s) => s.updateRoomOverride)
+  const resetRoomOverride = useDecorStore((s) => s.resetRoomOverride)
+
+  const [editingRoom, setEditingRoom] = useState(false)
+  const [draftRoomName, setDraftRoomName] = useState('')
+  const [draftRoomNote, setDraftRoomNote] = useState('')
+
+  const activeRoomId =
+    selected?.kind === 'surface' || selected?.kind === 'room' ? selected.roomId : undefined
+
+  useEffect(() => {
+    setEditingRoom(false)
+  }, [activeRoomId, selected?.kind])
 
   if (!selected) {
     return (
@@ -332,24 +351,52 @@ export function SpecCard() {
 
     if (room) {
       const materialWithWaste = (room.areaSqm * 1.08).toFixed(1)
+      const override = roomOverrides[room.id]
+      const displayName = override?.customName || room.name
+      const displayNote = override?.note || room.highlights
+
+      const startEditRoom = () => {
+        setDraftRoomName(override?.customName ?? room.name)
+        setDraftRoomNote(override?.note ?? '')
+        setEditingRoom(true)
+      }
+
+      const saveEditRoom = () => {
+        const cleanName = draftRoomName.trim()
+        updateRoomOverride(room.id, {
+          customName: cleanName && cleanName !== room.name ? cleanName : '',
+          note: draftRoomNote.trim(),
+        })
+        setEditingRoom(false)
+      }
+
       return (
-        <section className="spec-card" aria-label={`${room.name}实测参数`}>
+        <section className="spec-card" aria-label={`${displayName}实测参数`}>
           <div className="spec-card__head">
             <div>
               <div className="spec-card__eyebrow">
                 房间参数 · {SURFACE_LABELS[surfaceId]}
               </div>
-              <h2 className="spec-card__title">{room.name}</h2>
+              <h2 className="spec-card__title">{displayName}</h2>
             </div>
             <div className="spec-card__actions">
               <button
                 type="button"
                 className="btn btn--subtle spec-vr-btn"
+                onClick={startEditRoom}
+                title="自定义房间名称、用途与装修备注（随方案保存）"
+              >
+                <EditIcon />
+                <span>编辑</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn--subtle spec-vr-btn"
                 onClick={() => enterVrAt(room.vrBpX, room.vrBpZ, room.vrYaw)}
-                title={`以人眼视角直接进入${room.name}`}
+                title={`以人眼视角直接进入${displayName}`}
               >
                 <VrEyeIcon />
-                <span>VR 进房</span>
+                <span>VR</span>
               </button>
               <button
                 type="button"
@@ -361,6 +408,57 @@ export function SpecCard() {
               </button>
             </div>
           </div>
+
+          {editingRoom && (
+            <div className="room-edit-box">
+              <label className="room-edit-field">
+                <span>自定义房间名称 / 用途</span>
+                <input
+                  type="text"
+                  className="scheme-input"
+                  value={draftRoomName}
+                  maxLength={24}
+                  placeholder={`例如：书房兼茶室（原：${room.name}）`}
+                  onChange={(e) => setDraftRoomName(e.target.value)}
+                />
+              </label>
+              <label className="room-edit-field">
+                <span>装修备注 / 预算记录</span>
+                <input
+                  type="text"
+                  className="scheme-input scheme-input--sub"
+                  value={draftRoomNote}
+                  maxLength={120}
+                  placeholder="例如：通铺人字拼地板 + 满墙书柜"
+                  onChange={(e) => setDraftRoomNote(e.target.value)}
+                />
+              </label>
+              <div className="room-edit-actions">
+                <button type="button" className="btn btn--primary" onClick={saveEditRoom}>
+                  保存房间信息
+                </button>
+                {override && (
+                  <button
+                    type="button"
+                    className="btn btn--subtle"
+                    onClick={() => {
+                      resetRoomOverride(room.id)
+                      setEditingRoom(false)
+                    }}
+                  >
+                    恢复原名
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn btn--subtle"
+                  onClick={() => setEditingRoom(false)}
+                >
+                  取消
+                </button>
+              </div>
+            </div>
+          )}
 
           <div className="spec-grid">
             <div className="spec-cell">
@@ -395,7 +493,7 @@ export function SpecCard() {
               <span>{hasUpload ? '自定义上传贴图' : activeMat.name}</span>
             </div>
           </div>
-          <p className="spec-card__note">{room.highlights}</p>
+          <p className="spec-card__note">{displayNote}</p>
         </section>
       )
     }
@@ -466,14 +564,25 @@ export function SpecCard() {
             </div>
             <h2 className="spec-card__title">{asset.name}</h2>
           </div>
-          <button
-            type="button"
-            className="spec-close-btn"
-            onClick={() => setSelected(null)}
-            aria-label="关闭参数卡"
-          >
-            <CloseIcon />
-          </button>
+          <div className="spec-card__actions">
+            <button
+              type="button"
+              className="btn btn--danger-subtle spec-vr-btn"
+              onClick={() => deleteFurniture(anchor.id)}
+              title="从房间中删除此元素（可随时恢复）"
+            >
+              <TrashIcon />
+              <span>删除</span>
+            </button>
+            <button
+              type="button"
+              className="spec-close-btn"
+              onClick={() => setSelected(null)}
+              aria-label="关闭参数卡"
+            >
+              <CloseIcon />
+            </button>
+          </div>
         </div>
 
         <div className="spec-grid">
@@ -502,6 +611,7 @@ export function SpecCard() {
   // 3. 电视墙 / 窗帘 / 地毯 / 衣柜 / 边柜 / 挂画 / 顶灯参数与实时编辑卡
   if (selected.kind === 'decor') {
     const spec = BUILTIN_DECOR_SPECS[selected.id]
+    const isDeleted = Boolean(hiddenDecor[selected.id])
     return (
       <section className="spec-card spec-card--decor" aria-label={`${spec.name}参数与编辑`}>
         <div className="spec-card__head">
@@ -509,14 +619,35 @@ export function SpecCard() {
             <div className="spec-card__eyebrow">可编辑软硬装 · {spec.roomName}</div>
             <h2 className="spec-card__title">{spec.name}</h2>
           </div>
-          <button
-            type="button"
-            className="spec-close-btn"
-            onClick={() => setSelected(null)}
-            aria-label="关闭参数卡"
-          >
-            <CloseIcon />
-          </button>
+          <div className="spec-card__actions">
+            {isDeleted ? (
+              <button
+                type="button"
+                className="btn btn--primary spec-vr-btn"
+                onClick={() => restoreDecor(selected.id)}
+              >
+                <span>恢复显示</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn btn--danger-subtle spec-vr-btn"
+                onClick={() => deleteDecor(selected.id)}
+                title={`删除${spec.name}（可随时恢复）`}
+              >
+                <TrashIcon />
+                <span>删除</span>
+              </button>
+            )}
+            <button
+              type="button"
+              className="spec-close-btn"
+              onClick={() => setSelected(null)}
+              aria-label="关闭参数卡"
+            >
+              <CloseIcon />
+            </button>
+          </div>
         </div>
 
         <div className="spec-grid">

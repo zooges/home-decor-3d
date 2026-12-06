@@ -25,7 +25,9 @@ import type {
 import { formatKelvinLabel, kelvinToHex } from '../utils/colorTemp'
 import { formatFileSize } from '../utils/imageUpload'
 import {
+  BookmarkIcon,
   CheckIcon,
+  CloseIcon,
   CubeIcon,
   ImageFrameIcon,
   LampIcon,
@@ -33,8 +35,10 @@ import {
   RotateIcon,
   SofaIcon,
   SwatchIcon,
+  TrashIcon,
   UploadIcon,
 } from './Icons'
+import { SchemesPanel } from './SchemesPanel'
 import { SpecCard } from './SpecCard'
 import { Uploader } from './Uploader'
 
@@ -75,6 +79,8 @@ function MaterialsTabPanel({ surface, onChangeSurface }: { surface: SurfaceId; o
   const activeMaterialId = useDecorStore((s) => s.surfaceMaterial[surface])
   const surfaceUploadMap = useDecorStore((s) => s.surfaceUpload)
   const decorUploadMap = useDecorStore((s) => s.decorUpload)
+  const hiddenDecor = useDecorStore((s) => s.hiddenDecor)
+  const roomOverrides = useDecorStore((s) => s.roomOverrides)
   const uploadId = surfaceUploadMap[surface]
   const upload = useDecorStore((s) => (uploadId ? s.uploads[uploadId] : undefined))
   const repeat = useDecorStore((s) =>
@@ -85,10 +91,13 @@ function MaterialsTabPanel({ surface, onChangeSurface }: { surface: SurfaceId; o
   const clearSurfaceUpload = useDecorStore((s) => s.clearSurfaceUpload)
   const selectSurface = useDecorStore((s) => s.selectSurface)
   const selectDecor = useDecorStore((s) => s.selectDecor)
+  const restoreDecor = useDecorStore((s) => s.restoreDecor)
+  const restoreAllDeleted = useDecorStore((s) => s.restoreAllDeleted)
   const selectRoom = useDecorStore((s) => s.selectRoom)
 
   const materials = useMemo(() => getMaterialsBySurface(surface), [surface])
   const activeAsset = getMaterialOrFallback(activeMaterialId, surface)
+  const deletedDecorIds = BUILTIN_DECOR_IDS.filter((id) => Boolean(hiddenDecor[id]))
 
   const handleResetRepeat = () => {
     if (upload) {
@@ -100,15 +109,43 @@ function MaterialsTabPanel({ surface, onChangeSurface }: { surface: SurfaceId; o
 
   return (
     <div className="dock__section">
+      {deletedDecorIds.length > 0 && (
+        <div className="deleted-tray" role="region" aria-label="已删除软硬装元素">
+          <div className="deleted-tray__head">
+            <span>已删除软硬装（点按恢复）</span>
+            <button
+              type="button"
+              className="btn btn--subtle"
+              onClick={() => restoreAllDeleted()}
+            >
+              全部恢复
+            </button>
+          </div>
+          <div className="dock__selector-row">
+            {deletedDecorIds.map((id) => (
+              <button
+                key={id}
+                type="button"
+                className="selector-chip selector-chip--restore"
+                onClick={() => restoreDecor(id)}
+              >
+                <span>+ 恢复{BUILTIN_DECOR_SPECS[id].shortName}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="section-head">
         <h2 className="section-head__title">软硬装细节元素</h2>
-        <span className="section-head__meta">全屋元素皆可点选编辑</span>
+        <span className="section-head__meta">皆可换材或删除</span>
       </div>
 
       <div className="dock__selector-row" role="group" aria-label="选择可编辑软硬装">
         {BUILTIN_DECOR_IDS.map((id) => {
           const spec = BUILTIN_DECOR_SPECS[id]
           const active = selected?.kind === 'decor' && selected.id === id
+          const isDel = Boolean(hiddenDecor[id])
           const hasUpload =
             (id === 'tvWall' && Boolean(decorUploadMap.tvWall)) ||
             (id === 'artwork' && Boolean(decorUploadMap.artwork))
@@ -116,12 +153,13 @@ function MaterialsTabPanel({ surface, onChangeSurface }: { surface: SurfaceId; o
             <button
               key={id}
               type="button"
-              className={`selector-chip ${active ? 'is-active' : ''}`}
+              className={`selector-chip ${active ? 'is-active' : ''} ${isDel ? 'is-deleted' : ''}`}
               aria-pressed={active}
               onClick={() => selectDecor(id)}
             >
               <span>{spec.shortName}</span>
-              {hasUpload && <span className="selector-chip__badge">图</span>}
+              {isDel && <span className="selector-chip__badge selector-chip__badge--muted">已删</span>}
+              {!isDel && hasUpload && <span className="selector-chip__badge">图</span>}
             </button>
           )
         })}
@@ -129,7 +167,7 @@ function MaterialsTabPanel({ surface, onChangeSurface }: { surface: SurfaceId; o
 
       <details className="pro-disclosure">
         <summary className="pro-disclosure__summary">
-          <span>全屋 10 间房实测参数直达</span>
+          <span>全屋 10 间房实测参数与编辑</span>
           <span className="pro-disclosure__meta">套内 101.2㎡</span>
         </summary>
         <div className="pro-disclosure__body">
@@ -138,6 +176,7 @@ function MaterialsTabPanel({ surface, onChangeSurface }: { surface: SurfaceId; o
               const active =
                 (selected?.kind === 'surface' && selected.roomId === room.id) ||
                 (selected?.kind === 'room' && selected.roomId === room.id)
+              const labelName = roomOverrides[room.id]?.customName || room.name
               return (
                 <button
                   key={room.id}
@@ -149,7 +188,7 @@ function MaterialsTabPanel({ surface, onChangeSurface }: { surface: SurfaceId; o
                     selectRoom(room.id)
                   }}
                 >
-                  <span className="room-chip__name">{room.name}</span>
+                  <span className="room-chip__name">{labelName}</span>
                   <span className="room-chip__area">{room.areaSqm.toFixed(1)}㎡</span>
                 </button>
               )
@@ -312,7 +351,8 @@ function FurnitureTabPanel({
 }) {
   const anchor = getAnchorById(anchorId) ?? ANCHORS[0]
   const choiceId = useDecorStore((s) => s.furnitureChoice[anchor.id])
-  const customTransform = useDecorStore((s) => s.furnitureTransforms[anchor.id])
+  const allTransforms = useDecorStore((s) => s.furnitureTransforms)
+  const customTransform = allTransforms[anchor.id]
   const furnitureUploadMap = useDecorStore((s) => s.furnitureUpload)
   const uploadId = furnitureUploadMap[anchor.id]
   const upload = useDecorStore((s) => (uploadId ? s.uploads[uploadId] : undefined))
@@ -326,6 +366,9 @@ function FurnitureTabPanel({
   const setFurnitureChoice = useDecorStore((s) => s.setFurnitureChoice)
   const setFurnitureTransform = useDecorStore((s) => s.setFurnitureTransform)
   const resetFurnitureTransform = useDecorStore((s) => s.resetFurnitureTransform)
+  const deleteFurniture = useDecorStore((s) => s.deleteFurniture)
+  const restoreFurniture = useDecorStore((s) => s.restoreFurniture)
+  const restoreAllDeleted = useDecorStore((s) => s.restoreAllDeleted)
   const setTransformMode = useDecorStore((s) => s.setTransformMode)
   const toggleSnapToGrid = useDecorStore((s) => s.toggleSnapToGrid)
   const clearFurnitureUpload = useDecorStore((s) => s.clearFurnitureUpload)
@@ -333,6 +376,7 @@ function FurnitureTabPanel({
   const showToast = useDecorStore((s) => s.showToast)
 
   const glbInputRef = useRef<HTMLInputElement>(null)
+  const deletedAnchors = ANCHORS.filter((a) => Boolean(allTransforms[a.id]?.hidden))
 
   const items = getFurnitureByCategory(anchor.category)
   const current = getFurnitureOrFallback(anchor.id, choiceId)
@@ -365,23 +409,59 @@ function FurnitureTabPanel({
 
   return (
     <div className="dock__section">
+      {deletedAnchors.length > 0 && (
+        <div className="deleted-tray" role="region" aria-label="已删除家具与盆栽">
+          <div className="deleted-tray__head">
+            <span>已删除元素（点按恢复）</span>
+            <button
+              type="button"
+              className="btn btn--subtle"
+              onClick={() => restoreAllDeleted()}
+            >
+              全部恢复
+            </button>
+          </div>
+          <div className="dock__selector-row">
+            {deletedAnchors.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className="selector-chip selector-chip--restore"
+                onClick={() => {
+                  onChangeAnchor(item.id)
+                  restoreFurniture(item.id)
+                }}
+              >
+                <span>+ 恢复{item.label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="dock__selector-row" role="group" aria-label="选择样板间家具">
         {ANCHORS.map((item) => {
           const active = anchor.id === item.id
           const hasUpload = Boolean(furnitureUploadMap[item.id])
+          const isDel = Boolean(allTransforms[item.id]?.hidden)
           return (
             <button
               key={item.id}
               type="button"
-              className={`selector-chip ${active ? 'is-active' : ''}`}
+              className={`selector-chip ${active ? 'is-active' : ''} ${isDel ? 'is-deleted' : ''}`}
               aria-pressed={active}
               onClick={() => {
                 onChangeAnchor(item.id)
-                selectFurniture(item.id)
+                if (isDel) {
+                  restoreFurniture(item.id)
+                } else {
+                  selectFurniture(item.id)
+                }
               }}
             >
               <span>{item.label}</span>
-              {hasUpload && <span className="selector-chip__badge">图</span>}
+              {isDel && <span className="selector-chip__badge selector-chip__badge--muted">已删</span>}
+              {!isDel && hasUpload && <span className="selector-chip__badge">图</span>}
             </button>
           )
         })}
@@ -391,7 +471,28 @@ function FurnitureTabPanel({
         <h2 className="section-head__title">
           {anchor.label}（{CATEGORY_LABELS[anchor.category]}）
         </h2>
-        <span className="section-head__meta">{current.dimensions}</span>
+        <div className="inline-actions">
+          <span className="section-head__meta">{current.dimensions}</span>
+          {transform.hidden ? (
+            <button
+              type="button"
+              className="btn btn--primary spec-vr-btn"
+              onClick={() => restoreFurniture(anchor.id)}
+            >
+              恢复
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="btn btn--danger-subtle spec-vr-btn"
+              onClick={() => deleteFurniture(anchor.id)}
+              title={`删除${anchor.label}`}
+            >
+              <TrashIcon />
+              <span>删除</span>
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="drag-tip-banner">
@@ -939,13 +1040,14 @@ function UploadTabPanel() {
 }
 
 const DOCK_TABS: Array<{ id: DockTab; label: string; icon: typeof SwatchIcon }> = [
+  { id: 'schemes', label: '方案', icon: BookmarkIcon },
   { id: 'materials', label: '材料', icon: SwatchIcon },
   { id: 'furniture', label: '家具', icon: SofaIcon },
   { id: 'lighting', label: '灯光', icon: LampIcon },
   { id: 'upload', label: '上传', icon: UploadIcon },
 ]
 
-export function Dock({ open }: { open: boolean }) {
+export function Dock({ open, onClose }: { open: boolean; onClose?: () => void }) {
   const selected = useDecorStore((s) => s.selected)
   const activeTab = useDecorStore((s) => s.activeTab)
   const setActiveTab = useDecorStore((s) => s.setActiveTab)
@@ -971,9 +1073,23 @@ export function Dock({ open }: { open: boolean }) {
     <aside
       id="studio-dock"
       className={`dock ${open ? '' : 'is-collapsed'}`}
-      aria-label="装修材料、家具与灯光定制面板"
+      aria-label="装修方案、材料、家具与灯光定制面板"
     >
-      <div className="dock__tabs" role="tablist" aria-label="装修定制分类">
+      {/* 移动端底部抽屉顶把手与关闭键 */}
+      <div className="dock__mobile-bar">
+        <span className="dock__mobile-pill" aria-hidden="true" />
+        <button
+          type="button"
+          className="dock__mobile-close"
+          onClick={onClose}
+          aria-label="收起底部面板"
+        >
+          <CloseIcon />
+          <span>收起</span>
+        </button>
+      </div>
+
+      <div className="dock__tabs dock__tabs--5" role="tablist" aria-label="装修定制分类">
         {DOCK_TABS.map((tab) => {
           const Icon = tab.icon
           const active = activeTab === tab.id
@@ -994,7 +1110,8 @@ export function Dock({ open }: { open: boolean }) {
       </div>
 
       <div ref={bodyRef} className="dock__body">
-        <SpecCard />
+        {activeTab !== 'schemes' && <SpecCard />}
+        {activeTab === 'schemes' && <SchemesPanel />}
         {activeTab === 'materials' && (
           <MaterialsTabPanel
             surface={activeSurface}

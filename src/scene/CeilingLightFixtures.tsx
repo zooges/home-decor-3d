@@ -55,17 +55,17 @@ function LinearBrassFixtures({
   matteBlack: THREE.MeshStandardMaterial
   diffuser: THREE.MeshStandardMaterial
 }) {
-  const diningX = toWorldX(1.5)
-  const diningZ = toWorldZ(4.25)
-  const livingX = toWorldX(4.2)
-  const livingZ = toWorldZ(8.28)
+  const diningX = toWorldX(5.12)
+  const diningZ = toWorldZ(8.25)
+  const livingX = toWorldX(2.05)
+  const livingZ = toWorldZ(8.25)
   const masterX = toWorldX(8.68)
   const masterZ = toWorldZ(9.65)
 
   return (
     <group name="CeilingFixtures_LinearBrass">
-      {/* 餐厅悬吊线性黄铜吊灯 */}
-      <group position={[diningX, 0, diningZ]}>
+      {/* 沙发后餐区悬吊线性黄铜吊灯（沿餐桌长轴纵向排列） */}
+      <group position={[diningX, 0, diningZ]} rotation={[0, Math.PI / 2, 0]}>
         <mesh position={[0, CEILING_Y - 0.02, 0]} material={matteBlack}>
           <boxGeometry args={[0.92, 0.036, 0.07]} />
         </mesh>
@@ -121,10 +121,10 @@ function RingHaloFixtures({
   matteBlack: THREE.MeshStandardMaterial
   diffuser: THREE.MeshStandardMaterial
 }) {
-  const diningX = toWorldX(1.5)
-  const diningZ = toWorldZ(4.25)
-  const livingX = toWorldX(4.15)
-  const livingZ = toWorldZ(8.28)
+  const diningX = toWorldX(5.12)
+  const diningZ = toWorldZ(8.25)
+  const livingX = toWorldX(2.05)
+  const livingZ = toWorldZ(8.25)
   const masterX = toWorldX(8.68)
   const masterZ = toWorldZ(9.65)
 
@@ -212,10 +212,10 @@ function MolecularGlobeFixtures({
   brass: THREE.MeshStandardMaterial
   milkGlass: THREE.MeshStandardMaterial
 }) {
-  const diningX = toWorldX(1.5)
-  const diningZ = toWorldZ(4.25)
-  const livingX = toWorldX(4.15)
-  const livingZ = toWorldZ(8.28)
+  const diningX = toWorldX(5.12)
+  const diningZ = toWorldZ(8.25)
+  const livingX = toWorldX(2.05)
+  const livingZ = toWorldZ(8.25)
   const masterX = toWorldX(8.68)
   const masterZ = toWorldZ(9.65)
 
@@ -258,8 +258,8 @@ function MolecularGlobeFixtures({
         })}
       </group>
 
-      {/* 餐厅四头线性分子球吊灯 */}
-      <group position={[diningX, 0, diningZ]}>
+      {/* 沙发后餐区四头线性分子球吊灯 */}
+      <group position={[diningX, 0, diningZ]} rotation={[0, Math.PI / 2, 0]}>
         <mesh position={[0, CEILING_Y - 0.02, 0]} material={brass}>
           <cylinderGeometry args={[0.08, 0.08, 0.036, 20]} />
         </mesh>
@@ -313,10 +313,10 @@ function TrackMinimalFixtures({
   matteBlack: THREE.MeshStandardMaterial
   diffuser: THREE.MeshStandardMaterial
 }) {
-  const diningX = toWorldX(1.5)
-  const diningZ = toWorldZ(4.25)
-  const livingX = toWorldX(4.15)
-  const livingZ = toWorldZ(8.28)
+  const diningX = toWorldX(5.12)
+  const diningZ = toWorldZ(8.25)
+  const livingX = toWorldX(2.05)
+  const livingZ = toWorldZ(8.25)
   const masterX = toWorldX(8.68)
   const masterZ = toWorldZ(9.65)
 
@@ -349,8 +349,8 @@ function TrackMinimalFixtures({
         ))}
       </group>
 
-      {/* 餐厅磁吸极简三头小吊灯轨道 */}
-      <group position={[diningX, 0, diningZ]}>
+      {/* 沙发后餐区磁吸极简三头小吊灯轨道 */}
+      <group position={[diningX, 0, diningZ]} rotation={[0, Math.PI / 2, 0]}>
         <mesh position={[0, CEILING_Y - 0.018, 0]} material={matteBlack}>
           <boxGeometry args={[1.28, 0.028, 0.042]} />
         </mesh>
@@ -390,6 +390,7 @@ export function CeilingLightFixtures() {
   const wallMode = useDecorStore((s) => s.wallMode)
   const viewMode = useDecorStore((s) => s.viewMode)
   const customLighting = useDecorStore((s) => s.customLighting)
+  const chandelierHidden = useDecorStore((s) => Boolean(s.hiddenDecor.chandelier))
   const selectDecor = useDecorStore((s) => s.selectDecor)
 
   const materials = useFixtureMaterials(
@@ -398,7 +399,7 @@ export function CeilingLightFixtures() {
     customLighting.interiorBrightness
   )
 
-  if (wallMode !== 'full' && viewMode !== 'vr') {
+  if ((wallMode !== 'full' && viewMode !== 'vr') || chandelierHidden) {
     return null
   }
 

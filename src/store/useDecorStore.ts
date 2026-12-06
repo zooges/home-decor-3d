@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
 import { ANCHORS, getAnchorById } from '../catalog/anchors'
-import { DEFAULT_DECOR_FINISH } from '../catalog/decorElements'
+import { BUILTIN_DECOR_IDS, BUILTIN_DECOR_SPECS, DEFAULT_DECOR_FINISH } from '../catalog/decorElements'
 import { APARTMENT_DIMENSIONS, getRoomById, toWorldX, toWorldZ } from '../catalog/floorPlan'
 import { DEFAULT_FURNITURE_CHOICE, getFurnitureById } from '../catalog/furniture'
 import {
@@ -12,6 +12,7 @@ import {
   getSurfaceMaterialGroup,
   SURFACE_IDS,
 } from '../catalog/materials'
+import { BUILTIN_SCHEMES } from '../catalog/presets'
 import type {
   BuiltInDecorId,
   CameraPresetId,
@@ -25,6 +26,9 @@ import type {
   LightingPresetId,
   ModelInspectionReport,
   RoomGlbReport,
+  RoomOverride,
+  SavedScheme,
+  SchemeSnapshot,
   Selection,
   SurfaceId,
   ToastNotice,
@@ -120,6 +124,10 @@ interface PersistedSlice {
   lightingPreset: LightingPresetId
   customLighting: CustomLightingState
   decorFinish: DecorFinishState
+  hiddenDecor: Partial<Record<BuiltInDecorId, boolean>>
+  roomOverrides: Record<string, RoomOverride>
+  savedSchemes: SavedScheme[]
+  activeSchemeId: string | null
 }
 
 export interface VrTeleportTarget {
@@ -166,6 +174,19 @@ interface DecorStoreState extends PersistedSlice {
   selectDecor: (id: BuiltInDecorId, roomId?: string) => void
   selectRoom: (roomId: string) => void
   setDecorFinish: (partial: Partial<DecorFinishState>) => void
+  deleteFurniture: (anchorId: string) => void
+  restoreFurniture: (anchorId: string) => void
+  deleteDecor: (decorId: BuiltInDecorId) => void
+  restoreDecor: (decorId: BuiltInDecorId) => void
+  restoreAllDeleted: () => void
+  updateRoomOverride: (roomId: string, partial: Partial<RoomOverride>) => void
+  resetRoomOverride: (roomId: string) => void
+  applyScheme: (schemeId: string) => void
+  saveCurrentAsScheme: (name: string, description?: string) => SavedScheme
+  updateSavedScheme: (schemeId: string) => void
+  renameSavedScheme: (schemeId: string, name: string) => void
+  deleteSavedScheme: (schemeId: string) => void
+  cycleScheme: (direction: 1 | -1) => void
   applyUploadToDecor: (target: 'tvWall' | 'artwork', uploadId: string) => void
   clearDecorUpload: (target: 'tvWall' | 'artwork') => void
   setActiveTab: (tab: DockTab) => void
@@ -335,7 +356,37 @@ function sanitizeDecorFinish(raw: Partial<DecorFinishState> | undefined): DecorF
   return base
 }
 
-function sanitizePersisted(raw: Partial<PersistedSlice> | undefined): PersistedSlice {
+function sanitizeHiddenDecor(
+  raw: Partial<Record<BuiltInDecorId, boolean>> | undefined
+): Partial<Record<BuiltInDecorId, boolean>> {
+  const out: Partial<Record<BuiltInDecorId, boolean>> = {}
+  if (!raw || typeof raw !== 'object') return out
+  for (const id of BUILTIN_DECOR_IDS) {
+    if (raw[id] === true) out[id] = true
+  }
+  return out
+}
+
+function sanitizeRoomOverrides(
+  raw: Record<string, RoomOverride> | undefined
+): Record<string, RoomOverride> {
+  const out: Record<string, RoomOverride> = {}
+  if (!raw || typeof raw !== 'object') return out
+  for (const [roomId, ov] of Object.entries(raw)) {
+    if (!ov || typeof ov !== 'object') continue
+    const customName = typeof ov.customName === 'string' ? ov.customName.trim().slice(0, 24) : ''
+    const note = typeof ov.note === 'string' ? ov.note.trim().slice(0, 120) : ''
+    if (customName || note) {
+      out[roomId] = {
+        ...(customName ? { customName } : {}),
+        ...(note ? { note } : {}),
+      }
+    }
+  }
+  return out
+}
+
+function sanitizeSnapshot(raw: Partial<SchemeSnapshot> | undefined): SchemeSnapshot {
   const surfaceMaterial = createInitialSurfaceMaterials()
   const surfaceRepeat = createInitialSurfaceRepeats()
   const furnitureChoice = createInitialFurnitureChoices()
@@ -394,9 +445,6 @@ function sanitizePersisted(raw: Partial<PersistedSlice> | undefined): PersistedS
     lightingPreset = raw.lightingPreset
   }
 
-  const customLighting = sanitizeCustomLighting(raw?.customLighting)
-  const decorFinish = sanitizeDecorFinish(raw?.decorFinish)
-
   return {
     surfaceMaterial,
     surfaceRepeat,
@@ -404,8 +452,43 @@ function sanitizePersisted(raw: Partial<PersistedSlice> | undefined): PersistedS
     furnitureTransforms,
     wallMode,
     lightingPreset,
-    customLighting,
-    decorFinish,
+    customLighting: sanitizeCustomLighting(raw?.customLighting),
+    decorFinish: sanitizeDecorFinish(raw?.decorFinish),
+    hiddenDecor: sanitizeHiddenDecor(raw?.hiddenDecor),
+    roomOverrides: sanitizeRoomOverrides(raw?.roomOverrides),
+  }
+}
+
+const SCHEME_ACCENTS = ['#b55635', '#526b5c', '#4c6278', '#8d6b47', '#6c5875', '#3d4042']
+
+function sanitizeSavedSchemes(raw: SavedScheme[] | undefined): SavedScheme[] {
+  if (!Array.isArray(raw)) return []
+  const list: SavedScheme[] = []
+  for (const item of raw) {
+    if (!item || typeof item !== 'object' || typeof item.id !== 'string' || item.isBuiltIn) continue
+    const name = typeof item.name === 'string' && item.name.trim() ? item.name.trim().slice(0, 28) : '未命名方案'
+    list.push({
+      id: item.id,
+      name,
+      description: typeof item.description === 'string' ? item.description.slice(0, 80) : undefined,
+      accentColor: typeof item.accentColor === 'string' ? item.accentColor : SCHEME_ACCENTS[list.length % SCHEME_ACCENTS.length],
+      createdAt: Number.isFinite(item.createdAt) ? item.createdAt : Date.now(),
+      updatedAt: Number.isFinite(item.updatedAt) ? item.updatedAt : Date.now(),
+      snapshot: sanitizeSnapshot(item.snapshot),
+    })
+  }
+  return list
+}
+
+function sanitizePersisted(raw: Partial<PersistedSlice> | undefined): PersistedSlice {
+  const snap = sanitizeSnapshot(raw)
+  const savedSchemes = sanitizeSavedSchemes(raw?.savedSchemes)
+  const activeSchemeId = typeof raw?.activeSchemeId === 'string' ? raw.activeSchemeId : BUILTIN_SCHEMES[0].id
+
+  return {
+    ...snap,
+    savedSchemes,
+    activeSchemeId,
   }
 }
 
@@ -419,6 +502,38 @@ function schemeToPersistedPatch(scheme: ShareableScheme): Partial<PersistedSlice
     lightingPreset: scheme.lp,
     customLighting: scheme.cl ? sanitizeCustomLighting(scheme.cl) : undefined,
     decorFinish: scheme.df ? sanitizeDecorFinish(scheme.df) : undefined,
+    hiddenDecor: scheme.hd,
+    roomOverrides: scheme.ro,
+    activeSchemeId: null,
+  }
+}
+
+function extractCurrentSnapshot(s: DecorStoreState): SchemeSnapshot {
+  const furnitureTransforms: Record<string, FurnitureTransform> = {}
+  for (const [k, v] of Object.entries(s.furnitureTransforms)) {
+    furnitureTransforms[k] = { ...v }
+  }
+  const roomOverrides: Record<string, RoomOverride> = {}
+  for (const [k, v] of Object.entries(s.roomOverrides)) {
+    roomOverrides[k] = { ...v }
+  }
+  return {
+    surfaceMaterial: { ...s.surfaceMaterial },
+    surfaceRepeat: {
+      wall: [...s.surfaceRepeat.wall],
+      floor: [...s.surfaceRepeat.floor],
+      bedroomFloor: [...s.surfaceRepeat.bedroomFloor],
+      wetFloor: [...s.surfaceRepeat.wetFloor],
+      ceiling: [...s.surfaceRepeat.ceiling],
+    },
+    furnitureChoice: { ...s.furnitureChoice },
+    furnitureTransforms,
+    wallMode: s.wallMode,
+    lightingPreset: s.lightingPreset,
+    customLighting: { ...s.customLighting },
+    decorFinish: { ...s.decorFinish },
+    hiddenDecor: { ...s.hiddenDecor },
+    roomOverrides,
   }
 }
 
@@ -443,6 +558,10 @@ export const useDecorStore = create<DecorStoreState>()(
       surfaceUploadRepeat: createInitialUploadRepeats(),
       previousSurfaceMaterial: {},
       decorFinish: { ...DEFAULT_DECOR_FINISH },
+      hiddenDecor: {},
+      roomOverrides: {},
+      savedSchemes: [],
+      activeSchemeId: BUILTIN_SCHEMES[0].id,
       decorUpload: { tvWall: null, artwork: null },
       furnitureChoice: createInitialFurnitureChoices(),
       furnitureTransforms: {},
@@ -536,6 +655,237 @@ export const useDecorStore = create<DecorStoreState>()(
             ...partial,
           }),
         })),
+
+      deleteFurniture: (anchorId) => {
+        const anchor = getAnchorById(anchorId)
+        set((state) => {
+          const current =
+            state.furnitureTransforms[anchorId] ?? getDefaultFurnitureTransform(anchorId)
+          return {
+            furnitureTransforms: {
+              ...state.furnitureTransforms,
+              [anchorId]: { ...current, hidden: true },
+            },
+            selected:
+              state.selected?.kind === 'furniture' && state.selected.anchorId === anchorId
+                ? null
+                : state.selected,
+            transformMode: 'off',
+            gizmoDragging: false,
+            draggingFurnitureId: null,
+            toast: {
+              id: ++toastSeq,
+              message: `已删除「${anchor?.label ?? anchorId}」，可在面板一键恢复`,
+              tone: 'info',
+            },
+          }
+        })
+      },
+
+      restoreFurniture: (anchorId) => {
+        const anchor = getAnchorById(anchorId)
+        set((state) => {
+          const current =
+            state.furnitureTransforms[anchorId] ?? getDefaultFurnitureTransform(anchorId)
+          return {
+            furnitureTransforms: {
+              ...state.furnitureTransforms,
+              [anchorId]: { ...current, hidden: false },
+            },
+            selected: { kind: 'furniture', anchorId },
+            toast: {
+              id: ++toastSeq,
+              message: `已恢复「${anchor?.label ?? anchorId}」`,
+              tone: 'success',
+            },
+          }
+        })
+      },
+
+      deleteDecor: (decorId) => {
+        const spec = BUILTIN_DECOR_SPECS[decorId]
+        set((state) => ({
+          hiddenDecor: {
+            ...state.hiddenDecor,
+            [decorId]: true,
+          },
+          selected:
+            state.selected?.kind === 'decor' && state.selected.id === decorId
+              ? null
+              : state.selected,
+          toast: {
+            id: ++toastSeq,
+            message: `已删除「${spec.name}」，可在面板一键恢复`,
+            tone: 'info',
+          },
+        }))
+      },
+
+      restoreDecor: (decorId) => {
+        const spec = BUILTIN_DECOR_SPECS[decorId]
+        set((state) => {
+          const next = { ...state.hiddenDecor }
+          delete next[decorId]
+          return {
+            hiddenDecor: next,
+            selected: { kind: 'decor', id: decorId },
+            toast: {
+              id: ++toastSeq,
+              message: `已恢复「${spec.name}」`,
+              tone: 'success',
+            },
+          }
+        })
+      },
+
+      restoreAllDeleted: () => {
+        set((state) => {
+          const nextTransforms: Record<string, FurnitureTransform> = {}
+          for (const [k, v] of Object.entries(state.furnitureTransforms)) {
+            nextTransforms[k] = { ...v, hidden: false }
+          }
+          return {
+            furnitureTransforms: nextTransforms,
+            hiddenDecor: {},
+            toast: {
+              id: ++toastSeq,
+              message: '已恢复全屋所有已删除的家具与软硬装元素',
+              tone: 'success',
+            },
+          }
+        })
+      },
+
+      updateRoomOverride: (roomId, partial) =>
+        set((state) => {
+          const prev = state.roomOverrides[roomId] ?? {}
+          const merged: RoomOverride = {
+            customName:
+              partial.customName !== undefined
+                ? partial.customName.trim().slice(0, 24)
+                : prev.customName,
+            note: partial.note !== undefined ? partial.note.trim().slice(0, 120) : prev.note,
+          }
+          const next = { ...state.roomOverrides }
+          if (!merged.customName && !merged.note) {
+            delete next[roomId]
+          } else {
+            next[roomId] = merged
+          }
+          return { roomOverrides: next }
+        }),
+
+      resetRoomOverride: (roomId) =>
+        set((state) => {
+          const next = { ...state.roomOverrides }
+          delete next[roomId]
+          return { roomOverrides: next }
+        }),
+
+      applyScheme: (schemeId) => {
+        const state = get()
+        const all = [...BUILTIN_SCHEMES, ...state.savedSchemes]
+        const target = all.find((item) => item.id === schemeId)
+        if (!target) return
+        const snap = sanitizeSnapshot(target.snapshot)
+        set({
+          ...snap,
+          activeSchemeId: target.id,
+          surfaceUpload: createInitialSurfaceUploads(),
+          decorUpload: { tvWall: null, artwork: null },
+          furnitureUpload: createInitialAnchorNullMap<string>(),
+          furnitureTextureReport: createInitialAnchorNullMap<FurnitureTextureReport>(),
+          selected: null,
+          transformMode: 'off',
+          gizmoDragging: false,
+          draggingFurnitureId: null,
+          toast: {
+            id: ++toastSeq,
+            message: `已切换至方案「${target.name}」`,
+            tone: 'success',
+          },
+        })
+      },
+
+      saveCurrentAsScheme: (name, description) => {
+        const state = get()
+        const trimmed = name.trim().slice(0, 28) || `我的装修方案 ${state.savedSchemes.length + 1}`
+        const now = Date.now()
+        const created: SavedScheme = {
+          id: `user-${now}-${Math.random().toString(36).slice(2, 6)}`,
+          name: trimmed,
+          description: description?.trim().slice(0, 80) || undefined,
+          accentColor: SCHEME_ACCENTS[state.savedSchemes.length % SCHEME_ACCENTS.length],
+          createdAt: now,
+          updatedAt: now,
+          snapshot: extractCurrentSnapshot(state),
+        }
+        set({
+          savedSchemes: [created, ...state.savedSchemes],
+          activeSchemeId: created.id,
+          toast: {
+            id: ++toastSeq,
+            message: `已保存配置「${created.name}」，可随时一键切换展示`,
+            tone: 'success',
+          },
+        })
+        return created
+      },
+
+      updateSavedScheme: (schemeId) => {
+        const state = get()
+        const target = state.savedSchemes.find((s) => s.id === schemeId)
+        if (!target) return
+        const snap = extractCurrentSnapshot(state)
+        set({
+          savedSchemes: state.savedSchemes.map((item) =>
+            item.id === schemeId ? { ...item, updatedAt: Date.now(), snapshot: snap } : item
+          ),
+          activeSchemeId: schemeId,
+          toast: {
+            id: ++toastSeq,
+            message: `已将当前修改覆盖保存至「${target.name}」`,
+            tone: 'success',
+          },
+        })
+      },
+
+      renameSavedScheme: (schemeId, name) => {
+        const trimmed = name.trim().slice(0, 28)
+        if (!trimmed) return
+        set((state) => ({
+          savedSchemes: state.savedSchemes.map((item) =>
+            item.id === schemeId ? { ...item, name: trimmed, updatedAt: Date.now() } : item
+          ),
+        }))
+      },
+
+      deleteSavedScheme: (schemeId) => {
+        const state = get()
+        const target = state.savedSchemes.find((s) => s.id === schemeId)
+        if (!target) return
+        set({
+          savedSchemes: state.savedSchemes.filter((item) => item.id !== schemeId),
+          activeSchemeId: state.activeSchemeId === schemeId ? null : state.activeSchemeId,
+          toast: {
+            id: ++toastSeq,
+            message: `已删除保存方案「${target.name}」`,
+            tone: 'info',
+          },
+        })
+      },
+
+      cycleScheme: (direction) => {
+        const state = get()
+        const all = [...BUILTIN_SCHEMES, ...state.savedSchemes]
+        if (all.length === 0) return
+        const idx = all.findIndex((s) => s.id === state.activeSchemeId)
+        const nextIdx =
+          idx === -1
+            ? 0
+            : (idx + direction + all.length) % all.length
+        get().applyScheme(all[nextIdx].id)
+      },
 
       applyUploadToDecor: (target, uploadId) => {
         const upload = get().uploads[uploadId]
@@ -960,6 +1310,8 @@ export const useDecorStore = create<DecorStoreState>()(
           ...(s.lightingPreset !== 'daylight' ? { lp: s.lightingPreset } : {}),
           ...(Object.keys(cl).length > 0 ? { cl } : {}),
           ...(Object.keys(df).length > 0 ? { df } : {}),
+          ...(Object.keys(s.hiddenDecor).length > 0 ? { hd: s.hiddenDecor } : {}),
+          ...(Object.keys(s.roomOverrides).length > 0 ? { ro: s.roomOverrides } : {}),
         }
 
         const url = encodeSchemeToUrl(scheme)
@@ -1007,6 +1359,9 @@ export const useDecorStore = create<DecorStoreState>()(
           surfaceUploadRepeat: createInitialUploadRepeats(),
           previousSurfaceMaterial: {},
           decorFinish: { ...DEFAULT_DECOR_FINISH },
+          hiddenDecor: {},
+          roomOverrides: {},
+          activeSchemeId: BUILTIN_SCHEMES[0].id,
           decorUpload: { tvWall: null, artwork: null },
           furnitureChoice: createInitialFurnitureChoices(),
           furnitureTransforms: {},
@@ -1043,7 +1398,7 @@ export const useDecorStore = create<DecorStoreState>()(
       },
     }),
     {
-      name: 'home-decor-3d:v5-photoreal',
+      name: 'home-decor-3d:v6-schemes',
       storage: createJSONStorage(() => localStorage),
       partialize: (state): PersistedSlice => ({
         surfaceMaterial: state.surfaceMaterial,
@@ -1054,11 +1409,18 @@ export const useDecorStore = create<DecorStoreState>()(
         lightingPreset: state.lightingPreset,
         customLighting: state.customLighting,
         decorFinish: state.decorFinish,
+        hiddenDecor: state.hiddenDecor,
+        roomOverrides: state.roomOverrides,
+        savedSchemes: state.savedSchemes,
+        activeSchemeId: state.activeSchemeId,
       }),
       merge: (persistedState, currentState) => {
         const persisted = sanitizePersisted(persistedState as Partial<PersistedSlice> | undefined)
         if (initialSharedScheme) {
-          const shared = sanitizePersisted(schemeToPersistedPatch(initialSharedScheme))
+          const shared = sanitizePersisted({
+            ...schemeToPersistedPatch(initialSharedScheme),
+            savedSchemes: persisted.savedSchemes,
+          })
           return {
             ...currentState,
             ...shared,

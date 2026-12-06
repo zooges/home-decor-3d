@@ -1,6 +1,6 @@
 import { getAnchorById } from '../catalog/anchors'
 import { getDefaultFurnitureTransform, useDecorStore } from '../store/useDecorStore'
-import { CloseIcon, MoveIcon, ResetIcon, RotateIcon, RotateLeftIcon } from './Icons'
+import { CloseIcon, MoveIcon, ResetIcon, RotateIcon, RotateLeftIcon, TrashIcon } from './Icons'
 
 function normalizeDegrees(radians: number): number {
   const deg = Math.round(((radians * 180) / Math.PI) % 360)
@@ -28,6 +28,7 @@ export function FurnitureQuickBar({
 
   const setFurnitureTransform = useDecorStore((s) => s.setFurnitureTransform)
   const resetFurnitureTransform = useDecorStore((s) => s.resetFurnitureTransform)
+  const deleteFurniture = useDecorStore((s) => s.deleteFurniture)
   const setTransformMode = useDecorStore((s) => s.setTransformMode)
   const setActiveTab = useDecorStore((s) => s.setActiveTab)
   const setSelected = useDecorStore((s) => s.setSelected)
@@ -169,6 +170,16 @@ export function FurnitureQuickBar({
         >
           <ResetIcon />
           <span>复位</span>
+        </button>
+
+        <button
+          type="button"
+          className="quick-btn quick-btn--danger"
+          onClick={() => deleteFurniture(anchor.id)}
+          title="从房间中删除此元素（可在面板随时恢复）"
+        >
+          <TrashIcon />
+          <span>删除</span>
         </button>
 
         <button

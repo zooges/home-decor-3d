@@ -45,7 +45,7 @@ export function VrController() {
   // 进入/退出 VR 时切换视角 FOV 并初始化人眼位置
   useEffect(() => {
     if (camera instanceof THREE.PerspectiveCamera) {
-      camera.fov = viewMode === 'vr' ? 58 : 46
+      camera.fov = viewMode === 'vr' ? 58 : 54
       camera.updateProjectionMatrix()
     }
     if (viewMode === 'vr') {

@@ -100,14 +100,21 @@ function matchDecorId(name: string): BuiltInDecorId | null {
   if (
     lower === 'builtinwardrobes' ||
     lower === 'wardrobehandles' ||
-    lower === 'kitchenbathcabinets'
+    lower === 'kitchenbathcabinets' ||
+    lower === 'washerrings' ||
+    lower === 'washerglass'
   ) {
     return 'wardrobe'
   }
   if (
     lower === 'livingsideboard' ||
     lower === 'livingsideboardtop' ||
-    lower.startsWith('potted_plant_04')
+    lower.startsWith('potted_plant_04') ||
+    lower.startsWith('ceramic_vase') ||
+    lower.includes('haworthia') ||
+    lower.startsWith('cylinder') ||
+    lower.startsWith('plane') ||
+    lower.startsWith('mesh')
   ) {
     return 'sideboard'
   }
@@ -727,6 +734,8 @@ export function Room() {
   const teleportVrToWorld = useDecorStore((s) => s.teleportVrToWorld)
   const customLighting = useDecorStore((s) => s.customLighting)
   const decorFinish = useDecorStore((s) => s.decorFinish)
+  const hiddenDecor = useDecorStore((s) => s.hiddenDecor)
+  const roomOverrides = useDecorStore((s) => s.roomOverrides)
   const tvWallUploadId = useDecorStore((s) => s.decorUpload.tvWall)
   const artworkUploadId = useDecorStore((s) => s.decorUpload.artwork)
   const tvWallUpload = useDecorStore((s) => (tvWallUploadId ? s.uploads[tvWallUploadId] : undefined))
@@ -890,7 +899,7 @@ export function Room() {
             (effectiveWallMode === 'full' || FLOOR_SURFACES.has(surface))
           if (mat.aoMap !== (allowSurfaceAo ? roomAoTex : null)) {
             mat.aoMap = allowSurfaceAo ? roomAoTex : null
-            mat.aoMapIntensity = FLOOR_SURFACES.has(surface) ? 0.78 : 0.84
+            mat.aoMapIntensity = FLOOR_SURFACES.has(surface) ? 0.84 : 0.98
             mat.needsUpdate = true
           }
           node.material = mat
@@ -922,8 +931,11 @@ export function Room() {
       if (lower !== 'coveled' && lower !== 'accentleds') return
       const isAccent = lower === 'accentleds'
       const on = isAccent
-        ? customLighting.coveLedOn && decorFinish.tvWallLedOn
+        ? customLighting.coveLedOn && decorFinish.tvWallLedOn && !hiddenDecor.tvWall
         : customLighting.coveLedOn
+      if (isAccent) {
+        node.visible = !hiddenDecor.tvWall
+      }
       const intensity = on ? Math.max(0.45, 2.45 * customLighting.interiorBrightness) : 0
       const mats = Array.isArray(node.material) ? node.material : [node.material]
       for (const m of mats) {
@@ -941,9 +953,10 @@ export function Room() {
     customLighting.kelvin,
     decorFinish.tvWallLedOn,
     glbRoom,
+    hiddenDecor.tvWall,
   ])
 
-  // 实时应用电视墙、格栅、窗帘、地毯、衣柜、水吧柜、装饰画等全屋软硬装材质与选中高亮
+  // 实时应用电视墙、格栅、窗帘、地毯、衣柜、水吧柜、装饰画等全屋软硬装材质、删除隐藏与选中高亮
   useEffect(() => {
     if (!glbRoom) return
     const tvPanelOpt = findOptionOrFirst(TV_WALL_PANEL_OPTIONS, decorFinish.tvWallPanel)
@@ -957,6 +970,17 @@ export function Room() {
     glbRoom.traverse((node) => {
       if (!(node instanceof THREE.Mesh)) return
       const lower = node.name.trim().toLowerCase()
+      const decorId = node.userData.decorId as BuiltInDecorId | undefined
+
+      // 全元素支持独立删除隐藏
+      if (decorId) {
+        if (hiddenDecor[decorId]) {
+          node.visible = false
+          return
+        }
+        node.visible = true
+      }
+
       const mat = Array.isArray(node.material) ? node.material[0] : node.material
       if (!(mat instanceof THREE.MeshStandardMaterial)) return
 
@@ -969,7 +993,7 @@ export function Room() {
           mat.roughness = 0.42
           mat.metalness = 0.02
           mat.emissive.set(selectedDecorId === 'tvWall' ? '#b55635' : '#000000')
-          mat.emissiveIntensity = selectedDecorId === 'tvWall' ? 0.14 : 0
+          mat.emissiveIntensity = selectedDecorId === 'tvWall' ? 0.045 : 0
           mat.needsUpdate = true
         } else {
           applyDecorFinishOption(mat, tvPanelOpt, selectedDecorId === 'tvWall')
@@ -1001,11 +1025,11 @@ export function Room() {
         mat.roughness = 0.68
         mat.metalness = 0.0
         mat.emissive.set(selectedDecorId === 'artwork' ? '#b55635' : '#000000')
-        mat.emissiveIntensity = selectedDecorId === 'artwork' ? 0.12 : 0
+        mat.emissiveIntensity = selectedDecorId === 'artwork' ? 0.045 : 0
         mat.needsUpdate = true
       }
     })
-  }, [artworkUploadTex, decorFinish, glbRoom, selectedDecorId, tvWallUploadTex])
+  }, [artworkUploadTex, decorFinish, glbRoom, hiddenDecor, selectedDecorId, tvWallUploadTex])
 
   const wallHeight =
     effectiveWallMode === 'cutaway'
@@ -1145,16 +1169,22 @@ export function Room() {
 
         {/* 空间名称与面积浮标 */}
         {showRoomLabels &&
-          ROOM_LABELS.map((room) => (
-            <LabelSprite
-              key={room.id}
-              text={room.name}
-              subtext={room.area}
-              position={[toWorldX(room.bpX), 0.25, toWorldZ(room.bpZ)]}
-              tone="light"
-              scale={1.35}
-            />
-          ))}
+          ROOM_LABELS.map((room) => {
+            const roomIdKey = room.id.replace(/^lbl-/, '')
+            const customLabel =
+              roomOverrides[roomIdKey]?.customName ||
+              roomOverrides[roomIdKey === 'gbath' ? 'guestBath' : roomIdKey === 'mbath' ? 'masterBath' : roomIdKey]?.customName
+            return (
+              <LabelSprite
+                key={room.id}
+                text={customLabel || room.name}
+                subtext={room.area}
+                position={[toWorldX(room.bpX), 0.25, toWorldZ(room.bpZ)]}
+                tone="light"
+                scale={1.35}
+              />
+            )
+          })}
       </group>
     )
   }

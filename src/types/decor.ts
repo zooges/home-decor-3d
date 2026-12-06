@@ -34,7 +34,36 @@ export type LightingPresetId = 'daylight' | 'warm' | 'night' | 'studio'
 
 export type CeilingLightStyle = 'linear-brass' | 'ring-halo' | 'molecular-globe' | 'track-minimal'
 
-export type DockTab = 'materials' | 'furniture' | 'lighting' | 'upload'
+export type DockTab = 'schemes' | 'materials' | 'furniture' | 'lighting' | 'upload'
+
+export interface RoomOverride {
+  customName?: string
+  note?: string
+}
+
+export interface SchemeSnapshot {
+  surfaceMaterial: Record<SurfaceId, string>
+  surfaceRepeat: Record<SurfaceId, [number, number]>
+  furnitureChoice: Record<string, string>
+  furnitureTransforms: Record<string, FurnitureTransform>
+  wallMode: WallDisplayMode
+  lightingPreset: LightingPresetId
+  customLighting: CustomLightingState
+  decorFinish: DecorFinishState
+  hiddenDecor: Partial<Record<BuiltInDecorId, boolean>>
+  roomOverrides: Record<string, RoomOverride>
+}
+
+export interface SavedScheme {
+  id: string
+  name: string
+  description?: string
+  accentColor: string
+  createdAt: number
+  updatedAt: number
+  isBuiltIn?: boolean
+  snapshot: SchemeSnapshot
+}
 
 export type TransformGizmoMode = 'off' | 'translate' | 'rotate'
 

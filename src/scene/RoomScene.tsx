@@ -195,8 +195,8 @@ function ArchitecturalRenderEffects() {
   return (
     <EffectComposer multisampling={4} enableNormalPass>
       <N8AO
-        aoRadius={0.58}
-        intensity={1.55}
+        aoRadius={0.62}
+        intensity={1.75}
         distanceFalloff={0.85}
         quality="medium"
         color="#2a2118"
@@ -245,7 +245,7 @@ export function RoomScene() {
         <Canvas
           shadows="percentage"
           dpr={[1, 2]}
-          camera={{ position: DEFAULT_PRESET.position, fov: 46, near: 0.08, far: 95 }}
+          camera={{ position: DEFAULT_PRESET.position, fov: 54, near: 0.08, far: 95 }}
           gl={{
             antialias: true,
             preserveDrawingBuffer: true,
@@ -294,27 +294,27 @@ export function RoomScene() {
           />
 
           {/* 室内可控分区灯光系统（色温 2700K-5500K / 亮度 / 主灯、灯带、氛围灯独立开关） */}
-          {/* 客厅主灯与洗墙 */}
+          {/* 西侧客厅主灯与电视墙洗墙 */}
           <pointLight
-            position={[toWorldX(4.25), 2.58, toWorldZ(8.28)]}
+            position={[toWorldX(2.05), 2.58, toWorldZ(8.25)]}
             intensity={1.95 * mainMult + 0.55 * coveMult}
             distance={8.6}
             decay={2}
             color={lightColor}
           />
-          {/* 餐厅吊灯 */}
+          {/* 沙发后方东侧餐区吊灯 */}
           <pointLight
-            position={[toWorldX(1.5), 1.98, toWorldZ(4.25)]}
-            intensity={2.1 * mainMult + 0.35 * coveMult}
-            distance={6.2}
+            position={[toWorldX(5.12), 2.02, toWorldZ(8.25)]}
+            intensity={2.05 * mainMult + 0.45 * coveMult}
+            distance={6.8}
             decay={2}
             color={lightColor}
           />
-          {/* 客厅落地阅读灯与电视墙洗墙 */}
+          {/* 北侧玄关过道与落地阅读灯补光 */}
           <pointLight
-            position={[toWorldX(2.95), 1.72, toWorldZ(6.85)]}
-            intensity={1.45 * accentMult}
-            distance={5.4}
+            position={[toWorldX(1.65), 2.38, toWorldZ(4.35)]}
+            intensity={1.35 * mainMult + 0.65 * accentMult}
+            distance={6.2}
             decay={2}
             color={lightColor}
           />

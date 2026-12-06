@@ -1,7 +1,17 @@
+import { BUILTIN_SCHEMES } from '../catalog/presets'
 import { useDecorStore } from '../store/useDecorStore'
 import type { CameraPresetId } from '../types/decor'
 import { copyTextToClipboard } from '../utils/shareState'
-import { CubeIcon, PanelIcon, ResetIcon, ShareIcon, VrEyeIcon } from './Icons'
+import {
+  BookmarkIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  CubeIcon,
+  PanelIcon,
+  ResetIcon,
+  ShareIcon,
+  VrEyeIcon,
+} from './Icons'
 
 const QUICK_VIEWS: Array<{ id: CameraPresetId; label: string }> = [
   { id: 'living', label: '客餐厅' },
@@ -13,9 +23,11 @@ const QUICK_VIEWS: Array<{ id: CameraPresetId; label: string }> = [
 export function TopBar({
   dockOpen,
   onToggleDock,
+  onOpenSchemes,
 }: {
   dockOpen: boolean
   onToggleDock: () => void
+  onOpenSchemes: () => void
 }) {
   const viewMode = useDecorStore((s) => s.viewMode)
   const setViewMode = useDecorStore((s) => s.setViewMode)
@@ -23,9 +35,15 @@ export function TopBar({
   const triggerCameraPreset = useDecorStore((s) => s.triggerCameraPreset)
   const wallMode = useDecorStore((s) => s.wallMode)
   const setWallMode = useDecorStore((s) => s.setWallMode)
+  const savedSchemes = useDecorStore((s) => s.savedSchemes)
+  const activeSchemeId = useDecorStore((s) => s.activeSchemeId)
+  const cycleScheme = useDecorStore((s) => s.cycleScheme)
   const buildShareUrl = useDecorStore((s) => s.buildShareUrl)
   const showToast = useDecorStore((s) => s.showToast)
   const resetAll = useDecorStore((s) => s.resetAll)
+
+  const allSchemes = [...BUILTIN_SCHEMES, ...savedSchemes]
+  const activeScheme = allSchemes.find((s) => s.id === activeSchemeId)
 
   const handleToggleVr = () => {
     if (viewMode === 'vr') {
@@ -33,7 +51,7 @@ export function TopBar({
       showToast('已退出 VR 漫游，返回自由轨道视角', 'info')
     } else {
       setViewMode('vr')
-      showToast('已进入 VR 漫游：点击任意地板可平滑走过去，拖拽画面 360° 环顾四周', 'success')
+      showToast('已进入 VR 漫游：点地板走过去，单指拖拽 360° 环顾四周', 'success')
     }
   }
 
@@ -56,7 +74,7 @@ export function TopBar({
 
   return (
     <header className="top-bar">
-      <div className="top-bar__group">
+      <div className="top-bar__group top-bar__group--primary">
         <div className="brand-pill">
           <span className="brand-pill__mark">
             <CubeIcon />
@@ -70,6 +88,39 @@ export function TopBar({
           </span>
         </div>
 
+        {/* 一键方案快速切换展示器 */}
+        <div className="scheme-pill" role="group" aria-label="快速切换保存的配置方案">
+          <button
+            type="button"
+            className="scheme-pill__arrow"
+            onClick={() => cycleScheme(-1)}
+            aria-label="上一套配置"
+            title="上一套配置"
+          >
+            <ChevronLeftIcon />
+          </button>
+          <button
+            type="button"
+            className="scheme-pill__main"
+            onClick={onOpenSchemes}
+            title="点击打开配置方案库，保存或快速选中展示"
+          >
+            <BookmarkIcon />
+            <span className="scheme-pill__name">
+              {activeScheme ? activeScheme.name : '自定义配置'}
+            </span>
+          </button>
+          <button
+            type="button"
+            className="scheme-pill__arrow"
+            onClick={() => cycleScheme(1)}
+            aria-label="下一套配置"
+            title="下一套配置"
+          >
+            <ChevronRightIcon />
+          </button>
+        </div>
+
         <button
           type="button"
           className={`btn btn--vr ${viewMode === 'vr' ? 'is-active' : ''}`}
@@ -78,9 +129,11 @@ export function TopBar({
           title="以真实人眼高度进入房间，自由行走与环顾每个角落"
         >
           <VrEyeIcon />
-          <span>{viewMode === 'vr' ? '退出 VR 漫游' : 'VR 漫游'}</span>
+          <span className="btn__label-vr">{viewMode === 'vr' ? '退出 VR' : 'VR 漫游'}</span>
         </button>
+      </div>
 
+      <div className="top-bar__group top-bar__group--views">
         <nav className="segmented" aria-label="视角切换">
           {QUICK_VIEWS.map((view) => {
             const active = viewMode === 'orbit' && cameraPreset === view.id
@@ -97,21 +150,21 @@ export function TopBar({
             )
           })}
         </nav>
-      </div>
 
-      <div className="top-bar__group">
         {viewMode === 'orbit' && (
           <button
             type="button"
-            className={`btn ${wallMode === 'cutaway' ? 'is-toggled' : ''}`}
+            className={`btn btn--cutaway ${wallMode === 'cutaway' ? 'is-toggled' : ''}`}
             onClick={() => setWallMode(wallMode === 'full' ? 'cutaway' : 'full')}
             aria-pressed={wallMode === 'cutaway'}
             title="切换完整 2.9m 毛坯层高或 1.38m 矮墙剖视"
           >
-            <span>{wallMode === 'cutaway' ? '恢复全高墙' : '矮墙剖视'}</span>
+            <span>{wallMode === 'cutaway' ? '恢复全高' : '矮墙剖视'}</span>
           </button>
         )}
+      </div>
 
+      <div className="top-bar__group top-bar__group--actions">
         <button
           type="button"
           className="btn btn--primary"
@@ -119,12 +172,12 @@ export function TopBar({
           title="复制当前材料搭配、灯光与家具摆位的分享链接"
         >
           <ShareIcon />
-          <span>分享链接</span>
+          <span className="hide-xs">分享链接</span>
         </button>
 
         <button
           type="button"
-          className="btn"
+          className="btn hide-mobile"
           onClick={() => resetAll()}
           title="清除所有更改与上传贴图，回到初始全屋搭配"
         >
@@ -134,13 +187,13 @@ export function TopBar({
 
         <button
           type="button"
-          className="btn"
+          className="btn btn--dock-toggle"
           onClick={onToggleDock}
           aria-expanded={dockOpen}
           aria-controls="studio-dock"
         >
           <PanelIcon />
-          <span>{dockOpen ? '收起' : '装修面板'}</span>
+          <span>{dockOpen ? '收起' : '装修'}</span>
         </button>
       </div>
     </header>

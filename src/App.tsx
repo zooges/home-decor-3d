@@ -9,27 +9,36 @@ import { Toast } from './ui/Toast'
 import { TopBar } from './ui/TopBar'
 import { VrHud } from './ui/VrHud'
 
+function getInitialDockOpen(): boolean {
+  if (typeof window === 'undefined') return true
+  return window.innerWidth > 768
+}
+
 export function App() {
-  const [dockOpen, setDockOpen] = useState(true)
+  const [dockOpen, setDockOpen] = useState(getInitialDockOpen)
   const selected = useDecorStore((s) => s.selected)
   const viewMode = useDecorStore((s) => s.viewMode)
   const transformMode = useDecorStore((s) => s.transformMode)
   const setSelected = useDecorStore((s) => s.setSelected)
+  const setActiveTab = useDecorStore((s) => s.setActiveTab)
   const setTransformMode = useDecorStore((s) => s.setTransformMode)
   const setViewMode = useDecorStore((s) => s.setViewMode)
+  const deleteFurniture = useDecorStore((s) => s.deleteFurniture)
+  const deleteDecor = useDecorStore((s) => s.deleteDecor)
   const triggerCameraPreset = useDecorStore((s) => s.triggerCameraPreset)
 
-  // 选中表面、房间或软硬装元素时自动展开面板查看具体参数并编辑；VR 模式下不强行弹出遮挡视野
+  // 桌面端选中表面/房间/软硬装自动展开右侧栏；移动端仅在点选详情编辑时展开底部抽屉，不遮挡 3D 操作
   useEffect(() => {
     if (
       viewMode !== 'vr' &&
+      window.innerWidth > 768 &&
       (selected?.kind === 'surface' || selected?.kind === 'decor' || selected?.kind === 'room')
     ) {
       setDockOpen(true)
     }
   }, [selected, viewMode])
 
-  // 全局快捷键：Esc 取消选中/退出旋转环/退出 VR，R 复位视角（VR 下 WASD 专属行走，不抢占 W）
+  // 全局快捷键：Esc 取消选中/退出旋转环/退出 VR，Delete/Backspace 删除选中元素，R 复位视角
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null
@@ -49,6 +58,14 @@ export function App() {
         } else if (viewMode === 'vr') {
           setViewMode('orbit')
         }
+      } else if (e.key === 'Delete' || e.key === 'Backspace') {
+        if (selected?.kind === 'furniture') {
+          e.preventDefault()
+          deleteFurniture(selected.anchorId)
+        } else if (selected?.kind === 'decor') {
+          e.preventDefault()
+          deleteDecor(selected.id)
+        }
       } else if (viewMode !== 'vr' && (e.key === 'r' || e.key === 'R')) {
         triggerCameraPreset('living')
       } else if (
@@ -61,13 +78,32 @@ export function App() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [selected, setSelected, setTransformMode, setViewMode, transformMode, triggerCameraPreset, viewMode])
+  }, [
+    deleteDecor,
+    deleteFurniture,
+    selected,
+    setSelected,
+    setTransformMode,
+    setViewMode,
+    transformMode,
+    triggerCameraPreset,
+    viewMode,
+  ])
+
+  const handleOpenSchemes = () => {
+    setActiveTab('schemes')
+    setDockOpen(true)
+  }
 
   return (
     <main className="app-shell">
       <RoomScene />
-      <TopBar dockOpen={dockOpen} onToggleDock={() => setDockOpen((v) => !v)} />
-      <Dock open={dockOpen} />
+      <TopBar
+        dockOpen={dockOpen}
+        onToggleDock={() => setDockOpen((v) => !v)}
+        onOpenSchemes={handleOpenSchemes}
+      />
+      <Dock open={dockOpen} onClose={() => setDockOpen(false)} />
       <FurnitureQuickBar dockOpen={dockOpen} onOpenDock={() => setDockOpen(true)} />
       <FloatingSpecPill dockOpen={dockOpen} onOpenDock={() => setDockOpen(true)} />
       <VrHud />

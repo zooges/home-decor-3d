@@ -235,10 +235,10 @@ def build_walls_and_details(wall_height: float, is_full: bool, mats, arch_col):
     walls_spec = [
         ("ext-west", 0.0, 0.0, 0.0, 11.67, 0.18, "ext", (1, 0), [("door", 1.98, 2.94, 0.0, 2.15, "entry")]),
         ("ext-kitchen-north", 0.0, 0.0, 2.96, 0.0, 0.18, "ext", (0, 1), [("window", 0.88, 2.08, 0.96, 2.24, "")]),
-        ("ext-kitchen-east", 2.96, 0.0, 2.96, 2.37, 0.18, "ext", (-1, 0), []),
+        ("ext-kitchen-east", 2.96, 0.0, 2.96, 2.46, 0.18, "ext", (-1, 0), []),
         (
             "ext-main-north",
-            2.96,
+            2.87,
             2.37,
             10.13,
             2.37,
@@ -246,9 +246,9 @@ def build_walls_and_details(wall_height: float, is_full: bool, mats, arch_col):
             "ext",
             (0, 1),
             [
-                ("window", 0.68, 2.16, 0.72, 2.40, ""),
-                ("window", 3.22, 4.02, 1.15, 2.30, ""),
-                ("window", 5.02, 6.54, 0.72, 2.40, ""),
+                ("window", 0.77, 2.25, 0.72, 2.40, ""),
+                ("window", 3.31, 4.11, 1.15, 2.30, ""),
+                ("window", 5.11, 6.63, 0.72, 2.40, ""),
             ],
         ),
         ("ext-east", 10.13, 2.37, 10.13, 11.67, 0.18, "ext", (-1, 0), [("window", 3.74, 4.50, 1.15, 2.30, "")]),
@@ -266,20 +266,71 @@ def build_walls_and_details(wall_height: float, is_full: bool, mats, arch_col):
                 ("window", 6.92, 9.88, 0.45, 2.58, "south_pano"),
             ],
         ),
-        # 内隔墙
-        ("int-kitchen-south", 0.06, 1.89, 2.90, 1.89, 0.12, "int", (0, 0), [("arch", 0.56, 2.16, 0.0, 2.20, "")]),
-        ("int-bed1-west", 2.96, 2.37, 2.96, 5.38, 0.12, "int", (0, 0), []),
-        ("int-bed1-south", 2.96, 5.38, 5.83, 5.38, 0.12, "int", (0, 0), [("door", 1.76, 2.68, 0.0, 2.12, "ajar_north")]),
-        ("int-bed1-east", 5.83, 2.42, 5.83, 5.38, 0.12, "int", (0, 0), []),
-        ("int-gbath-south", 5.83, 4.32, 7.38, 4.32, 0.12, "int", (0, 0), [("door", 0.66, 1.42, 0.0, 2.10, "ajar_north")]),
-        ("int-gbath-east", 7.38, 2.42, 7.38, 4.32, 0.12, "int", (0, 0), []),
-        ("int-bed2-south", 7.38, 5.38, 10.06, 5.38, 0.12, "int", (0, 0), []),
-        ("int-mbath-west", 7.80, 5.38, 7.80, 7.61, 0.12, "int", (0, 0), [("door", 1.24, 2.06, 0.0, 2.10, "ajar_east")]),
-        ("int-mbath-south", 7.80, 7.61, 10.06, 7.61, 0.12, "int", (0, 0), []),
-        ("int-master-west", 6.70, 6.45, 6.70, 11.61, 0.14, "int", (0, 0), []),
-        ("int-balcony-left", 0.06, 10.12, 0.86, 10.12, 0.14, "int", (0, 0), []),
+        # 内隔墙（所有拐角按半墙厚精确包角严丝合缝，消除墙与墙之间缝隙）
+        ("int-kitchen-south", 0.09, 1.89, 2.87, 1.89, 0.12, "int", (0, 0), [("arch", 0.53, 2.13, 0.0, 2.20, "")]),
+        ("int-bed1-west", 2.96, 2.46, 2.96, 5.44, 0.12, "int", (0, 0), []),
+        ("int-bed1-south", 2.90, 5.38, 5.89, 5.38, 0.12, "int", (0, 0), [("door", 1.82, 2.74, 0.0, 2.12, "ajar_north")]),
+        ("int-bed1-east", 5.83, 2.46, 5.83, 5.44, 0.12, "int", (0, 0), []),
+        ("int-gbath-south", 5.83, 4.32, 7.44, 4.32, 0.12, "int", (0, 0), [("door", 0.66, 1.42, 0.0, 2.10, "ajar_north")]),
+        ("int-gbath-east", 7.38, 2.46, 7.38, 4.38, 0.12, "int", (0, 0), []),
+        ("int-bed2-south", 7.38, 5.38, 10.04, 5.38, 0.12, "int", (0, 0), []),
+        ("int-mbath-west", 7.80, 5.38, 7.80, 7.67, 0.12, "int", (0, 0), [("door", 1.24, 2.06, 0.0, 2.10, "ajar_east")]),
+        ("int-mbath-south", 7.74, 7.61, 10.04, 7.61, 0.12, "int", (0, 0), []),
+        ("int-master-west", 6.70, 6.45, 6.70, 11.58, 0.14, "int", (0, 0), []),
+        ("int-balcony-left", 0.09, 10.12, 0.86, 10.12, 0.14, "int", (0, 0), []),
         ("int-balcony-right", 6.24, 10.12, 6.70, 10.12, 0.14, "int", (0, 0), []),
     ]
+
+    ext_inner_clamps = {
+        "ext-west": (0.09, 11.58),
+        "ext-kitchen-north": (0.09, 2.87),
+        "ext-kitchen-east": (0.09, 2.46),
+        "ext-main-north": (2.87, 10.04),
+        "ext-east": (2.46, 11.58),
+        "ext-south": (0.09, 10.04),
+    }
+
+    def add_wall_end_cap(bm, is_horiz, s_coord, c_min, c_max, h0, h1, outward_s_sign):
+        """封闭室内隔墙端头与门洞立面（彻底杜绝墙端透缝）"""
+        u0, u1 = c_min / TILE_UNIT, c_max / TILE_UNIT
+        v0, v1 = h0 / TILE_UNIT, h1 / TILE_UNIT
+        if is_horiz:
+            # 墙沿 X 延伸，端头垂直于 X，跨越 bpZ=[c_min, c_max]
+            p_a0 = bp_to_bl(s_coord, c_min, h0)
+            p_b0 = bp_to_bl(s_coord, c_max, h0)
+            p_b1 = bp_to_bl(s_coord, c_max, h1)
+            p_a1 = bp_to_bl(s_coord, c_min, h1)
+            if outward_s_sign > 0:
+                add_quad_meter_uv(bm, p_b0, p_a0, p_a1, p_b1, u1, v0, u0, v1)
+            else:
+                add_quad_meter_uv(bm, p_a0, p_b0, p_b1, p_a1, u0, v0, u1, v1)
+        else:
+            # 墙沿 Z 延伸，端头垂直于 Z，跨越 bpX=[c_min, c_max]
+            p_a0 = bp_to_bl(c_min, s_coord, h0)
+            p_b0 = bp_to_bl(c_max, s_coord, h0)
+            p_b1 = bp_to_bl(c_max, s_coord, h1)
+            p_a1 = bp_to_bl(c_min, s_coord, h1)
+            if outward_s_sign > 0:
+                add_quad_meter_uv(bm, p_a0, p_b0, p_b1, p_a1, u0, v0, u1, v1)
+            else:
+                add_quad_meter_uv(bm, p_b0, p_a0, p_a1, p_b1, u1, v0, u0, v1)
+
+    def add_wall_soffit(bm, is_horiz, s0, s1, c_min, c_max, h_level):
+        """封闭门洞/垭口上方过梁底面，避免仰视看到墙体内部空腔"""
+        u0, u1 = s0 / TILE_UNIT, s1 / TILE_UNIT
+        v0, v1 = c_min / TILE_UNIT, c_max / TILE_UNIT
+        if is_horiz:
+            p0 = bp_to_bl(s0, c_min, h_level)
+            p1 = bp_to_bl(s1, c_min, h_level)
+            p2 = bp_to_bl(s1, c_max, h_level)
+            p3 = bp_to_bl(s0, c_max, h_level)
+            add_quad_meter_uv(bm, p0, p1, p2, p3, u0, v0, u1, v1)
+        else:
+            p0 = bp_to_bl(c_min, s0, h_level)
+            p1 = bp_to_bl(c_max, s0, h_level)
+            p2 = bp_to_bl(c_max, s1, h_level)
+            p3 = bp_to_bl(c_min, s1, h_level)
+            add_quad_meter_uv(bm, p0, p1, p2, p3, u0, v0, u1, v1)
 
     def add_vertical_face_on_wall(bm, is_horiz, fixed_coord, s0, s1, h0, h1, face_normal_sign):
         u0, u1 = s0 / TILE_UNIT, s1 / TILE_UNIT
@@ -338,23 +389,31 @@ def build_walls_and_details(wall_height: float, is_full: bool, mats, arch_col):
         if kind == "ext":
             sign = inward_n[1] if is_horiz else inward_n[0]
             face_c = fixed_c + sign * half_t
+            c_min, c_max = ext_inner_clamps.get(wall_id, (-1e9, 1e9))
             for s0, s1, h0, h1 in pieces:
-                add_vertical_face_on_wall(bm_wall, is_horiz, face_c, s0, s1, h0, h1, sign)
+                cs0, cs1 = max(s0, c_min), min(s1, c_max)
+                if cs1 - cs0 > 0.005:
+                    add_vertical_face_on_wall(bm_wall, is_horiz, face_c, cs0, cs1, h0, h1, sign)
             bb_h, bb_d = 0.075, 0.012
             for s0, s1 in floor_runs:
-                if s1 - s0 < 0.08:
+                cs0, cs1 = max(s0, c_min), min(s1, c_max)
+                if cs1 - cs0 < 0.08:
                     continue
                 if is_horiz:
-                    p1 = bp_to_bl(s0, face_c, 0.0)
-                    p2 = bp_to_bl(s1, face_c + sign * bb_d, bb_h)
+                    p1 = bp_to_bl(cs0, face_c, 0.0)
+                    p2 = bp_to_bl(cs1, face_c + sign * bb_d, bb_h)
                 else:
-                    p1 = bp_to_bl(face_c, s0, 0.0)
-                    p2 = bp_to_bl(face_c + sign * bb_d, s1, bb_h)
+                    p1 = bp_to_bl(face_c, cs0, 0.0)
+                    p2 = bp_to_bl(face_c + sign * bb_d, cs1, bb_h)
                 add_box_mesh(bm_baseboard, p1.x, p1.y, 0.0, p2.x, p2.y, bb_h, bevel_width=0.003)
         else:
             for s0, s1, h0, h1 in pieces:
                 add_vertical_face_on_wall(bm_wall, is_horiz, fixed_c + half_t, s0, s1, h0, h1, +1)
                 add_vertical_face_on_wall(bm_wall, is_horiz, fixed_c - half_t, s0, s1, h0, h1, -1)
+                add_wall_end_cap(bm_wall, is_horiz, s0, fixed_c - half_t, fixed_c + half_t, h0, h1, -1)
+                add_wall_end_cap(bm_wall, is_horiz, s1, fixed_c - half_t, fixed_c + half_t, h0, h1, +1)
+                if h0 > 0.05:
+                    add_wall_soffit(bm_wall, is_horiz, s0, s1, fixed_c - half_t, fixed_c + half_t, h0)
             for s0, s1 in cap_runs:
                 if is_horiz:
                     p1 = bp_to_bl(s0, fixed_c + half_t, wall_height)
@@ -606,8 +665,8 @@ def build_wardrobes_and_staging(is_full: bool, mats, fix_col):
             matrix=Matrix.Translation((wc.x - 0.006, wc.y, wc.z)) @ Matrix.Rotation(math.pi / 2.0, 4, "Y"),
         )
 
-    # 3. 客厅大幅羊毛编织地毯（2.90m × 3.45m）+ 主卧床底编织地毯
-    r1, r2 = bp_to_bl(2.15, 10.02, 0.002), bp_to_bl(5.05, 6.56, 0.016)
+    # 3. 客厅大幅羊毛编织地毯（2.80m × 3.30m，位于西侧电视会客区）+ 主卧床底编织地毯
+    r1, r2 = bp_to_bl(0.88, 9.90, 0.002), bp_to_bl(3.68, 6.60, 0.016)
     add_box_mesh(bm_rug_living, r1.x, r1.y, 0.002, r2.x, r2.y, 0.016, bevel_width=0.005)
     mr1, mr2 = bp_to_bl(7.65, 10.95, 0.002), bp_to_bl(9.95, 8.35, 0.014)
     add_box_mesh(bm_rug_master, mr1.x, mr1.y, 0.002, mr2.x, mr2.y, 0.014, bevel_width=0.004)
@@ -645,11 +704,11 @@ def build_wardrobes_and_staging(is_full: bool, mats, fix_col):
         add_pleated_curtain(bm_curtain, 9.38, 9.94, 11.40, 0.02, 2.76, 5, 0.045)
         add_pleated_curtain(bm_sheer, 7.38, 9.42, 11.48, 0.03, 2.76, 12, 0.02)
 
-    # 5. 水吧柜面实拍花艺摆件（落地大型盆栽升级为独立可拖拽/换款/缩放的 3D 家具锚点）
-    import_polyhaven_prop("potted_plant_04", fix_col, 0.92, 0.31, 8.68, 0.855, 0.2)
-    import_polyhaven_prop("ceramic_vase_01", fix_col, 0.86, 0.31, 8.18, 0.855, 0.0)
+    # 5. 东墙餐边水吧柜面实拍花艺摆件（落地大型盆栽为独立可拖拽/换款/删除的 3D 家具锚点）
+    import_polyhaven_prop("potted_plant_04", fix_col, 0.80, 6.41, 8.75, 0.855, 0.2)
+    import_polyhaven_prop("ceramic_vase_01", fix_col, 0.74, 6.41, 8.20, 0.855, 0.0)
 
-    # 6. 极简实木框装饰画 + 客厅西墙悬浮水吧柜 + 独立可编辑电视背景墙饰面板与实木格栅 + 阳台休闲桌椅 + 墙面开关
+    # 6. 极简实木框装饰画 + 客厅东墙悬浮餐边水吧柜（紧邻沙发后餐桌）+ 西墙独立可编辑电视背景墙 + 阳台休闲桌椅
     bm_sideboard = bmesh.new()
     bm_sideboard_top = bmesh.new()
     bm_switches = bmesh.new()
@@ -657,16 +716,16 @@ def build_wardrobes_and_staging(is_full: bool, mats, fix_col):
     bm_tv_panel = bmesh.new()
     bm_accent_led = bmesh.new()
 
-    # 客厅沙发后西墙悬浮咖啡水吧边柜 (bpX: 0.10..0.52, bpZ: 6.55..9.35)
+    # 客厅东墙悬浮餐边水吧柜（餐桌移至沙发后方，水吧边柜靠东墙 bpX: 6.20..6.61, bpZ: 6.85..9.65）
     for i in range(4):
-        sz0 = 6.55 + i * 0.70 + 0.005
-        sz1 = 6.55 + (i + 1) * 0.70 - 0.005
-        s1, s2 = bp_to_bl(0.11, sz1, 0.16), bp_to_bl(0.50, sz0, 0.82)
+        sz0 = 6.85 + i * 0.70 + 0.005
+        sz1 = 6.85 + (i + 1) * 0.70 - 0.005
+        s1, s2 = bp_to_bl(6.22, sz1, 0.16), bp_to_bl(6.60, sz0, 0.82)
         add_box_mesh(bm_sideboard, s1.x, s1.y, 0.16, s2.x, s2.y, 0.82, bevel_width=0.006)
-    st1, st2 = bp_to_bl(0.10, 9.36, 0.82), bp_to_bl(0.52, 6.54, 0.855)
+    st1, st2 = bp_to_bl(6.20, 9.66, 0.82), bp_to_bl(6.62, 6.84, 0.855)
     add_box_mesh(bm_sideboard_top, st1.x, st1.y, 0.82, st2.x, st2.y, 0.855, bevel_width=0.005)
-    cm1, cm2 = bp_to_bl(0.18, 7.38, 0.855), bp_to_bl(0.44, 7.06, 1.16)
-    add_box_mesh(bm_washer_glass, cm1.x, cm1.y, 0.855, cm2.x, cm2.y, 1.16, bevel_width=0.01)
+    cm1, cm2 = bp_to_bl(6.28, 7.52, 0.855), bp_to_bl(6.54, 7.20, 1.15)
+    add_box_mesh(bm_washer_glass, cm1.x, cm1.y, 0.855, cm2.x, cm2.y, 1.15, bevel_width=0.01)
 
     # 阳台休闲区圆几 + 2 把圆弧实木阳台休闲凳
     bc = bp_to_bl(4.85, 10.86, 0.0)
@@ -681,18 +740,18 @@ def build_wardrobes_and_staging(is_full: bool, mats, fix_col):
             bmesh.ops.create_cone(bm_handle, cap_ends=True, cap_tris=False, segments=10, radius1=0.014, radius2=0.016, depth=0.42, matrix=Matrix.Translation((sc_p.x + math.cos(a) * 0.14, sc_p.y + math.sin(a) * 0.14, 0.21)))
 
     if is_full:
-        # 客厅电视背景墙两侧建筑感实木竖格栅 + 隐藏垂直洗墙暖光灯带 (位于东侧电视墙 bpX ≈ 6.60，适配 2.90m 毛坯层高)
-        for z_run in ((6.66, 7.16), (9.40, 9.94)):
+        # 客厅西主墙电视背景墙（与参考图横厅布局一致：西墙电视 -> 中区沙发 -> 东区沙发后餐桌，适配 2.90m 毛坯层高）
+        for z_run in ((6.64, 7.14), (9.36, 9.88)):
             z_cur = z_run[0]
             while z_cur < z_run[1] - 0.02:
-                sl1, sl2 = bp_to_bl(6.585, z_cur + 0.030, 0.08), bp_to_bl(6.625, z_cur, 2.75)
+                sl1, sl2 = bp_to_bl(0.095, z_cur + 0.030, 0.08), bp_to_bl(0.135, z_cur, 2.75)
                 add_box_mesh(bm_feature_slats, sl1.x, sl1.y, 0.08, sl2.x, sl2.y, 2.75, bevel_width=0.003)
                 z_cur += 0.052
-        # 电视背景墙居中独立岩板/饰面板（单独命名 TvFeaturePanel，可在网页中点击查看尺寸并独立换材与贴图！）
-        tvp1, tvp2 = bp_to_bl(6.592, 9.36, 0.08), bp_to_bl(6.628, 7.20, 2.75)
+        # 电视背景墙居中独立岩板/饰面板（位于西主墙 bpX ≈ 0.11，可在网页中点击查看尺寸、独立换材、上传贴图或删除）
+        tvp1, tvp2 = bp_to_bl(0.095, 9.32, 0.08), bp_to_bl(0.130, 7.18, 2.75)
         add_box_mesh(bm_tv_panel, tvp1.x, tvp1.y, 0.08, tvp2.x, tvp2.y, 2.75, bevel_width=0.006)
-        for lz in (7.185, 9.375):
-            la1, la2 = bp_to_bl(6.598, lz + 0.012, 0.16), bp_to_bl(6.615, lz - 0.012, 2.70)
+        for lz in (7.165, 9.335):
+            la1, la2 = bp_to_bl(0.105, lz + 0.012, 0.16), bp_to_bl(0.122, lz - 0.012, 2.70)
             add_box_mesh(bm_accent_led, la1.x, la1.y, 0.16, la2.x, la2.y, 2.70)
 
         # 主卧床头东墙半高实木格栅护墙板 + 顶槽横向隐藏暖光灯带 (bpX ≈ 9.99)
@@ -713,15 +772,18 @@ def build_wardrobes_and_staging(is_full: bool, mats, fix_col):
             kl1, kl2 = bp_to_bl(sx0, 0.28, 1.545), bp_to_bl(sx1, 0.24, 1.56)
             add_box_mesh(bm_accent_led, kl1.x, kl1.y, 1.545, kl2.x, kl2.y, 1.56)
 
-        # 餐厅西墙画 + 客厅沙发后西墙大幅画
+        # 玄关西墙挂画（朝东 +X）+ 沙发后餐区东墙大幅画（朝西 -X）
         artworks = [
-            (0.115, 4.25, 1.56, 0.032, 1.05, 0.78),
-            (0.115, 8.28, 1.62, 0.032, 1.62, 1.06),
+            (0.115, 4.25, 1.56, 0.032, 1.05, 0.78, +1),
+            (6.605, 8.25, 1.64, 0.032, 1.62, 1.04, -1),
         ]
-        for ax, az, ay, ad, aw, ah in artworks:
+        for ax, az, ay, ad, aw, ah, face_dir in artworks:
             ac = bp_to_bl(ax, az, ay)
             add_box_mesh(bm_frame, ac.x - ad / 2, ac.y - aw / 2, ay - ah / 2, ac.x + ad / 2, ac.y + aw / 2, ay + ah / 2, bevel_width=0.005)
-            add_box_mesh(bm_art, ac.x + ad / 2 - 0.006, ac.y - aw / 2 + 0.04, ay - ah / 2 + 0.04, ac.x + ad / 2 + 0.004, ac.y + aw / 2 - 0.04, ay + ah / 2 - 0.04)
+            if face_dir > 0:
+                add_box_mesh(bm_art, ac.x + ad / 2 - 0.006, ac.y - aw / 2 + 0.04, ay - ah / 2 + 0.04, ac.x + ad / 2 + 0.004, ac.y + aw / 2 - 0.04, ay + ah / 2 - 0.04)
+            else:
+                add_box_mesh(bm_art, ac.x - ad / 2 - 0.004, ac.y - aw / 2 + 0.04, ay - ah / 2 + 0.04, ac.x - ad / 2 + 0.006, ac.y + aw / 2 - 0.04, ay + ah / 2 - 0.04)
 
         # 门旁极简哑光双联开关面板（y = 1.28m）
         switch_pts = [(4.52, 5.45), (6.62, 6.72), (0.11, 3.15)]
@@ -1060,6 +1122,25 @@ def bake_apartment_cycles_maps():
             ho.hide_render = True
             temp_hidden.append(ho)
 
+    # PASS 1（墙/地/顶建筑 AO 图）期间隐藏所有可删除的软硬装构件，
+    # 避免用户在删除电视墙/挂画/地毯/柜体或切换「毛坯 2.9m 裸房」时墙面残留烘焙阴影印子
+    removable_decor_names = {
+        "BuiltInWardrobes", "WardrobeHandles", "KitchenBathCabinets",
+        "LivingSideboard", "LivingSideboardTop",
+        "FeatureWallSlats", "TvFeaturePanel", "AccentLEDs",
+        "RugLiving", "RugMaster",
+        "CurtainDrapes", "CurtainSheer",
+        "ArtFrames", "ArtCanvases",
+        "WasherRings", "WasherGlass",
+    }
+    decor_hidden = []
+    for obj in bpy.data.objects:
+        if obj in temp_hidden:
+            continue
+        if obj.name in removable_decor_names or obj.get("is_polyhaven"):
+            obj.hide_render = True
+            decor_hidden.append(obj)
+
     # 激活 UVLightmap 作为所有建筑面的烘焙目标 UV
     for obj in arch_objs:
         uv2 = obj.data.uv_layers.get("UVLightmap")
@@ -1117,6 +1198,10 @@ def bake_apartment_cycles_maps():
         for m in orig:
             obj.data.materials.append(m)
         obj.data.uv_layers.active_index = 0
+
+    # 恢复可删除软硬装的渲染可见性，以便 PASS 2 为其自身烘焙顶点 AO
+    for do in decor_hidden:
+        do.hide_render = False
 
     # ---------- PASS 2: 为固装与软装（窗帘、地毯、衣柜、橱柜、格栅、绿植）烘焙暖调顶点 AO ----------
     prop_names = [
