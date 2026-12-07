@@ -7,7 +7,6 @@ import type { ModelInspectionReport } from '../types/decor'
 
 const gltfCache = new Map<string, GLTF | null>()
 const pendingLoads = new Map<string, Promise<GLTF | null>>()
-let manifestPromise: Promise<Set<string> | null> | null = null
 let sharedDracoLoader: DRACOLoader | null = null
 
 const GLB_MAGIC_0 = 0x67 // 'g'
@@ -41,22 +40,6 @@ function createConfiguredGltfLoader(): GLTFLoader {
   return loader
 }
 
-async function getAvailableModelsManifest(): Promise<Set<string> | null> {
-  if (!manifestPromise) {
-    manifestPromise = fetch(resolvePublicUrl('models-manifest.json'))
-      .then(async (res) => {
-        if (!res.ok) return null
-        const contentType = res.headers.get('content-type') ?? ''
-        if (!contentType.includes('application/json')) return null
-        const data = (await res.json()) as { models?: string[] }
-        if (!Array.isArray(data.models)) return null
-        return new Set(data.models)
-      })
-      .catch(() => null)
-  }
-  return manifestPromise
-}
-
 async function loadOptionalGltf(url: string): Promise<GLTF | null> {
   if (gltfCache.has(url)) {
     return gltfCache.get(url) ?? null
@@ -67,30 +50,20 @@ async function loadOptionalGltf(url: string): Promise<GLTF | null> {
   const task = (async (): Promise<GLTF | null> => {
     try {
       const isBlob = url.startsWith('blob:')
-      if (!isBlob && url.startsWith('/models/')) {
-        const manifest = await getAvailableModelsManifest()
-        if (manifest && !manifest.has(url)) {
-          gltfCache.set(url, null)
-          return null
-        }
-      }
-
       const fetchUrl = isBlob ? url : resolvePublicUrl(url)
       const response = await fetch(fetchUrl)
       if (!response.ok) {
-        gltfCache.set(url, null)
+        console.warn(`[home-decor-3d] 模型请求失败 (${response.status}): ${fetchUrl}`)
         return null
       }
 
       const contentType = response.headers.get('content-type') ?? ''
       if (!isBlob && contentType.includes('text/html')) {
-        gltfCache.set(url, null)
         return null
       }
 
       const buffer = await response.arrayBuffer()
       if (buffer.byteLength < 12) {
-        gltfCache.set(url, null)
         return null
       }
 
@@ -103,7 +76,6 @@ async function loadOptionalGltf(url: string): Promise<GLTF | null> {
 
       if (!isGlb) {
         console.warn(`[home-decor-3d] 文件 ${url} 不是标准 glTF 2.0 Binary (.glb) 格式。`)
-        gltfCache.set(url, null)
         return null
       }
 
@@ -115,7 +87,6 @@ async function loadOptionalGltf(url: string): Promise<GLTF | null> {
       return gltf
     } catch (error) {
       console.warn(`[home-decor-3d] 加载模型 ${url} 失败，已回退至代码生成几何体：`, error)
-      gltfCache.set(url, null)
       return null
     } finally {
       pendingLoads.delete(url)
@@ -127,19 +98,24 @@ async function loadOptionalGltf(url: string): Promise<GLTF | null> {
 }
 
 export function useOptionalGltf(url?: string): GLTF | null {
-  const [gltf, setGltf] = useState<GLTF | null>(() =>
-    url && gltfCache.has(url) ? gltfCache.get(url) ?? null : null
-  )
+  const [state, setState] = useState<{ url?: string; gltf: GLTF | null }>(() => ({
+    url,
+    gltf: url && gltfCache.has(url) ? gltfCache.get(url) ?? null : null,
+  }))
 
   useEffect(() => {
     if (!url) {
-      setGltf(null)
+      setState({ url: undefined, gltf: null })
+      return
+    }
+    if (gltfCache.has(url)) {
+      setState({ url, gltf: gltfCache.get(url) ?? null })
       return
     }
     let cancelled = false
     loadOptionalGltf(url).then((loaded) => {
       if (!cancelled) {
-        setGltf(loaded)
+        setState({ url, gltf: loaded })
       }
     })
     return () => {
@@ -147,7 +123,11 @@ export function useOptionalGltf(url?: string): GLTF | null {
     }
   }, [url])
 
-  return gltf
+  // 若目标 url 已在内存缓存中，立即同步返回新模型，0ms 无延迟响应切换
+  if (url && gltfCache.has(url)) {
+    return gltfCache.get(url) ?? null
+  }
+  return state.gltf
 }
 
 /**

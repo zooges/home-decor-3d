@@ -1,12 +1,12 @@
 import { type FormEvent, useState } from 'react'
+import { APARTMENT_AREA_SUMMARY, APARTMENT_DIMENSIONS } from '../catalog/floorPlan'
 import { BUILTIN_SCHEMES } from '../catalog/presets'
 import { useDecorStore } from '../store/useDecorStore'
 import { copyTextToClipboard } from '../utils/shareState'
 import {
   BookmarkIcon,
   CheckIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
+  ResetIcon,
   ShareIcon,
   TrashIcon,
 } from './Icons'
@@ -27,9 +27,9 @@ export function SchemesPanel() {
   const saveCurrentAsScheme = useDecorStore((s) => s.saveCurrentAsScheme)
   const updateSavedScheme = useDecorStore((s) => s.updateSavedScheme)
   const deleteSavedScheme = useDecorStore((s) => s.deleteSavedScheme)
-  const cycleScheme = useDecorStore((s) => s.cycleScheme)
   const buildShareUrl = useDecorStore((s) => s.buildShareUrl)
   const showToast = useDecorStore((s) => s.showToast)
+  const resetAll = useDecorStore((s) => s.resetAll)
 
   const [nameInput, setNameInput] = useState('')
   const [noteInput, setNoteInput] = useState('')
@@ -50,151 +50,16 @@ export function SchemesPanel() {
     const { url } = buildShareUrl()
     const ok = await copyTextToClipboard(url)
     if (ok) {
-      showToast('已复制该配置方案的公网分享链接', 'success')
+      showToast('已复制该配置方案的分享链接', 'success')
     }
   }
 
   return (
     <div className="dock__section">
-      {/* 快速切换展示栏 */}
-      <div className="scheme-showcase-bar" aria-label="方案一键轮播展示">
-        <button
-          type="button"
-          className="scheme-step-btn"
-          onClick={() => cycleScheme(-1)}
-          aria-label="切换上一套配置"
-          title="上一套配置"
-        >
-          <ChevronLeftIcon />
-        </button>
-        <div className="scheme-showcase-bar__center">
-          <span className="scheme-showcase-bar__eyebrow">当前展示配置</span>
-          <span className="scheme-showcase-bar__name">
-            {activeScheme ? activeScheme.name : '自定义编辑中'}
-          </span>
-        </div>
-        <button
-          type="button"
-          className="scheme-step-btn"
-          onClick={() => cycleScheme(1)}
-          aria-label="切换下一套配置"
-          title="下一套配置"
-        >
-          <ChevronRightIcon />
-        </button>
-      </div>
-
-      {/* 保存当前房间配置表单 */}
-      <form className="scheme-save-box" onSubmit={handleSaveNew}>
-        <div className="section-head">
-          <h2 className="section-head__title">保存当前全屋配置</h2>
-          <span className="section-head__meta">含材质/家具/删除/房间备注</span>
-        </div>
-        <input
-          type="text"
-          className="scheme-input"
-          placeholder="配置名称，如：方案A · 餐桌沙发后方案"
-          value={nameInput}
-          maxLength={28}
-          onChange={(e) => setNameInput(e.target.value)}
-        />
-        <input
-          type="text"
-          className="scheme-input scheme-input--sub"
-          placeholder="可选备注（如：预算 25 万 / 奶油极简）"
-          value={noteInput}
-          maxLength={80}
-          onChange={(e) => setNoteInput(e.target.value)}
-        />
-        <div className="scheme-save-actions">
-          <button type="submit" className="btn btn--primary scheme-save-btn">
-            <BookmarkIcon />
-            <span>另存为新配置</span>
-          </button>
-          {activeIsUserScheme && activeScheme && (
-            <button
-              type="button"
-              className="btn"
-              onClick={() => updateSavedScheme(activeScheme.id)}
-              title={`将当前修改覆盖更新至「${activeScheme.name}」`}
-            >
-              <span>覆盖更新</span>
-            </button>
-          )}
-        </div>
-      </form>
-
-      {/* 用户已保存的配置列表 */}
+      {/* 内置 4 套一键效果与毛坯对比（置顶，点击即刻切换） */}
       <div className="section-head">
-        <h2 className="section-head__title">我保存的配置（{savedSchemes.length}）</h2>
-        <span className="section-head__meta">点击即刻展示</span>
-      </div>
-
-      {savedSchemes.length === 0 ? (
-        <div className="scheme-empty">
-          编辑任意房间材质、删除或摆放家具后，点击上方「另存为新配置」即可保存多套方案，方便快速切换向家人或设计师展示。
-        </div>
-      ) : (
-        <div className="scheme-list">
-          {savedSchemes.map((item) => {
-            const active = activeSchemeId === item.id
-            return (
-              <div key={item.id} className={`scheme-card ${active ? 'is-selected' : ''}`}>
-                <button
-                  type="button"
-                  className="scheme-card__main"
-                  aria-pressed={active}
-                  onClick={() => applyScheme(item.id)}
-                >
-                  <span
-                    className="scheme-card__dot"
-                    style={{ backgroundColor: item.accentColor }}
-                    aria-hidden="true"
-                  />
-                  <span className="scheme-card__info">
-                    <span className="scheme-card__top">
-                      <span className="scheme-card__name">{item.name}</span>
-                      {active && (
-                        <span className="scheme-card__active-tag">
-                          <CheckIcon /> 展示中
-                        </span>
-                      )}
-                    </span>
-                    <span className="scheme-card__desc">
-                      {item.description || `保存于 ${formatTime(item.updatedAt)}`}
-                    </span>
-                  </span>
-                </button>
-                <div className="scheme-card__tools">
-                  <button
-                    type="button"
-                    className="scheme-tool-btn"
-                    title="复制该配置的公网分享链接"
-                    aria-label={`分享${item.name}`}
-                    onClick={() => void handleShareScheme(item.id)}
-                  >
-                    <ShareIcon />
-                  </button>
-                  <button
-                    type="button"
-                    className="scheme-tool-btn scheme-tool-btn--danger"
-                    title="删除此保存配置"
-                    aria-label={`删除${item.name}`}
-                    onClick={() => deleteSavedScheme(item.id)}
-                  >
-                    <TrashIcon />
-                  </button>
-                </div>
-              </div>
-            )
-          })}
-        </div>
-      )}
-
-      {/* 内置 3 套经典对比方案（含毛坯 2.9m 裸房一键前后对比） */}
-      <div className="section-head">
-        <h2 className="section-head__title">内置示范与毛坯对比</h2>
-        <span className="section-head__meta">一键前后切换</span>
+        <h2 className="section-head__title">一键切换示范方案</h2>
+        <span className="section-head__meta">点击即刻应用</span>
       </div>
 
       <div className="scheme-list">
@@ -218,7 +83,7 @@ export function SchemesPanel() {
                     <span className="scheme-card__name">{item.name}</span>
                     {active && (
                       <span className="scheme-card__active-tag">
-                        <CheckIcon /> 展示中
+                        <CheckIcon /> 当前
                       </span>
                     )}
                   </span>
@@ -228,6 +93,123 @@ export function SchemesPanel() {
             </div>
           )
         })}
+      </div>
+
+      {/* 保存当前房间配置 */}
+      <form className="scheme-save-box" onSubmit={handleSaveNew}>
+        <div className="section-head">
+          <h2 className="section-head__title">保存我的装修配置</h2>
+          <span className="section-head__meta">随时切换对比</span>
+        </div>
+        <input
+          type="text"
+          className="scheme-input"
+          placeholder="输入配置名称，如：方案A · 奶油木纹砖"
+          value={nameInput}
+          maxLength={28}
+          onChange={(e) => setNameInput(e.target.value)}
+        />
+        <input
+          type="text"
+          className="scheme-input scheme-input--sub"
+          placeholder="可选备注（如：85寸滑轮电视 + 柔光砖）"
+          value={noteInput}
+          maxLength={80}
+          onChange={(e) => setNoteInput(e.target.value)}
+        />
+        <div className="scheme-save-actions">
+          <button type="submit" className="btn btn--primary scheme-save-btn">
+            <BookmarkIcon />
+            <span>另存为新配置</span>
+          </button>
+          {activeIsUserScheme && activeScheme && (
+            <button
+              type="button"
+              className="btn"
+              onClick={() => updateSavedScheme(activeScheme.id)}
+            >
+              <span>覆盖更新</span>
+            </button>
+          )}
+        </div>
+      </form>
+
+      {savedSchemes.length > 0 && (
+        <>
+          <div className="section-head">
+            <h2 className="section-head__title">我保存的配置（{savedSchemes.length}）</h2>
+            <span className="section-head__meta">点击切换展示</span>
+          </div>
+          <div className="scheme-list">
+            {savedSchemes.map((item) => {
+              const active = activeSchemeId === item.id
+              return (
+                <div key={item.id} className={`scheme-card ${active ? 'is-selected' : ''}`}>
+                  <button
+                    type="button"
+                    className="scheme-card__main"
+                    aria-pressed={active}
+                    onClick={() => applyScheme(item.id)}
+                  >
+                    <span
+                      className="scheme-card__dot"
+                      style={{ backgroundColor: item.accentColor }}
+                      aria-hidden="true"
+                    />
+                    <span className="scheme-card__info">
+                      <span className="scheme-card__top">
+                        <span className="scheme-card__name">{item.name}</span>
+                        {active && (
+                          <span className="scheme-card__active-tag">
+                            <CheckIcon /> 当前
+                          </span>
+                        )}
+                      </span>
+                      <span className="scheme-card__desc">
+                        {item.description || `保存于 ${formatTime(item.updatedAt)}`}
+                      </span>
+                    </span>
+                  </button>
+                  <div className="scheme-card__tools">
+                    <button
+                      type="button"
+                      className="scheme-tool-btn"
+                      title="复制分享链接"
+                      aria-label={`分享${item.name}`}
+                      onClick={() => void handleShareScheme(item.id)}
+                    >
+                      <ShareIcon />
+                    </button>
+                    <button
+                      type="button"
+                      className="scheme-tool-btn scheme-tool-btn--danger"
+                      title="删除此方案"
+                      aria-label={`删除${item.name}`}
+                      onClick={() => deleteSavedScheme(item.id)}
+                    >
+                      <TrashIcon />
+                    </button>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </>
+      )}
+
+      {/* 户型实测尺寸摘要与一键恢复默认 */}
+      <div className="house-summary-card">
+        <div className="house-summary-card__row">
+          <span>建面约 {APARTMENT_AREA_SUMMARY.grossSqm}㎡ · 套内 {APARTMENT_AREA_SUMMARY.netSqm}㎡</span>
+          <span>层高 {APARTMENT_DIMENSIONS.height.toFixed(2)}m</span>
+        </div>
+        <div className="house-summary-card__row house-summary-card__row--sub">
+          <span>外廓 {APARTMENT_DIMENSIONS.width} × {APARTMENT_DIMENSIONS.depth} m · 得房率 {APARTMENT_AREA_SUMMARY.efficiencyPct}%</span>
+          <button type="button" className="btn btn--subtle" onClick={() => resetAll()}>
+            <ResetIcon />
+            <span>恢复默认</span>
+          </button>
+        </div>
       </div>
     </div>
   )

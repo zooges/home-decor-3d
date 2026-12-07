@@ -244,10 +244,10 @@ function ArchitecturalRenderEffects() {
         intensity={lightingPreset === 'night' ? 0.46 : 0.28}
         radius={0.58}
       />
-      <BrightnessContrast brightness={-0.015} contrast={0.095} />
+      <ToneMapping mode={ToneMappingMode.AGX} />
+      <BrightnessContrast brightness={0.0} contrast={0.075} />
       <HueSaturation saturation={0.045} />
       <Vignette offset={0.4} darkness={0.18} />
-      <ToneMapping mode={ToneMappingMode.AGX} />
     </EffectComposer>
   )
 }

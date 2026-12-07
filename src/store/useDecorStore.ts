@@ -2,8 +2,8 @@ import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
 import { ANCHORS, getAnchorById } from '../catalog/anchors'
 import { BUILTIN_DECOR_IDS, BUILTIN_DECOR_SPECS, DEFAULT_DECOR_FINISH } from '../catalog/decorElements'
-import { APARTMENT_DIMENSIONS, getRoomById, toWorldX, toWorldZ } from '../catalog/floorPlan'
-import { DEFAULT_FURNITURE_CHOICE, getFurnitureById } from '../catalog/furniture'
+import { APARTMENT_DIMENSIONS, getRoomById, ROOM_SPECS, toWorldX, toWorldZ } from '../catalog/floorPlan'
+import { DEFAULT_FURNITURE_CHOICE, getFurnitureById, getTvSizeSpec } from '../catalog/furniture'
 import {
   DEFAULT_SURFACE_MATERIAL,
   DEFAULT_SURFACE_REPEAT,
@@ -11,6 +11,7 @@ import {
   getMaterialOrFallback,
   getSurfaceMaterialGroup,
   SURFACE_IDS,
+  SURFACE_LABELS,
 } from '../catalog/materials'
 import { BUILTIN_SCHEMES } from '../catalog/presets'
 import type {
@@ -176,10 +177,10 @@ interface DecorStoreState extends PersistedSlice {
   toast: ToastNotice | null
 
   setSelected: (selection: Selection) => void
-  selectSurface: (surface: SurfaceId, roomId?: string) => void
-  selectFurniture: (anchorId: string) => void
-  selectDecor: (id: BuiltInDecorId, roomId?: string) => void
-  selectRoom: (roomId: string) => void
+  selectSurface: (surface: SurfaceId, roomId?: string, autoFocus?: boolean) => void
+  selectFurniture: (anchorId: string, autoFocus?: boolean) => void
+  selectDecor: (id: BuiltInDecorId, roomId?: string, autoFocus?: boolean) => void
+  selectRoom: (roomId: string, autoFocus?: boolean) => void
   setDecorFinish: (partial: Partial<DecorFinishState>) => void
   setDecorElementFinish: (decorId: BuiltInDecorId, optionId: string) => void
   clearDecorElementFinish: (decorId: BuiltInDecorId) => void
@@ -326,6 +327,72 @@ function createInitialAnchorNullMap<T>(): Record<string, T | null> {
 function clampRepeatValue(value: number): number {
   if (!Number.isFinite(value)) return 1.5
   return Math.min(12, Math.max(0.5, Math.round(value * 2) / 2))
+}
+
+/**
+ * 判断切换某个材质/家具/软硬装时是否需要平滑引导镜头（避免用户看着客厅却在换卧室地板/次卧床，误以为“切换无反应”）
+ */
+function pickCameraPresetIfOutOfView(
+  currentPreset: CameraPresetId,
+  viewMode: ViewMode,
+  preferred: CameraPresetId,
+  visibleInPresets: CameraPresetId[]
+): CameraPresetId | null {
+  if (viewMode === 'vr') return null
+  if (visibleInPresets.includes(currentPreset)) return null
+  return preferred
+}
+
+function getCameraForSurface(surface: SurfaceId): { preferred: CameraPresetId; visibleIn: CameraPresetId[] } {
+  switch (surface) {
+    case 'bedroomFloor':
+      return { preferred: 'master', visibleIn: ['master', 'bedrooms', 'overview', 'top'] }
+    case 'wetFloor':
+      return { preferred: 'balcony', visibleIn: ['balcony', 'kitchen', 'overview', 'top'] }
+    case 'floor':
+      return { preferred: 'living', visibleIn: ['living', 'southView', 'overview', 'top'] }
+    default:
+      return { preferred: 'living', visibleIn: ['living', 'southView', 'kitchen', 'balcony', 'master', 'bedrooms', 'overview', 'top'] }
+  }
+}
+
+function getCameraForAnchor(anchorId: string): { preferred: CameraPresetId; visibleIn: CameraPresetId[] } {
+  if (anchorId === 'masterBed') {
+    return { preferred: 'master', visibleIn: ['master', 'overview', 'top'] }
+  }
+  if (anchorId === 'guestBed1' || anchorId === 'guestBed2') {
+    return { preferred: 'bedrooms', visibleIn: ['bedrooms', 'overview', 'top'] }
+  }
+  if (anchorId === 'plantBalcony') {
+    return { preferred: 'balcony', visibleIn: ['balcony', 'southView', 'overview', 'top'] }
+  }
+  return { preferred: 'living', visibleIn: ['living', 'southView', 'overview', 'top'] }
+}
+
+function getCameraForDecor(decorId: BuiltInDecorId): { preferred: CameraPresetId; visibleIn: CameraPresetId[] } {
+  switch (decorId) {
+    case 'masterHeadboard':
+    case 'curtainMaster':
+    case 'rugMaster':
+    case 'wardrobeMaster':
+    case 'chandelierMaster':
+      return { preferred: 'master', visibleIn: ['master', 'overview', 'top'] }
+    case 'wardrobeBed1':
+    case 'wardrobeBed2':
+      return { preferred: 'bedrooms', visibleIn: ['bedrooms', 'overview', 'top'] }
+    case 'kitchenCabinets':
+      return { preferred: 'kitchen', visibleIn: ['kitchen', 'overview', 'top'] }
+    case 'laundryCabinet':
+    case 'balconySet':
+    case 'curtainLiving':
+      return { preferred: 'balcony', visibleIn: ['balcony', 'southView', 'overview', 'top'] }
+    case 'bathFixtures':
+      return { preferred: 'bedrooms', visibleIn: ['bedrooms', 'overview', 'top'] }
+    case 'doors':
+      return { preferred: 'living', visibleIn: ['living', 'southView', 'master', 'bedrooms', 'overview', 'top'] }
+    default:
+      return { preferred: 'living', visibleIn: ['living', 'southView', 'overview', 'top'] }
+  }
 }
 
 const VALID_TV_SIZES: TvSizeInches[] = [55, 65, 75, 85, 98]
@@ -676,59 +743,173 @@ export const useDecorStore = create<DecorStoreState>()(
           draggingFurnitureId: null,
         })),
 
-      selectSurface: (surface, roomId) =>
-        set({
-          selected: { kind: 'surface', id: surface, roomId },
-          activeTab: 'materials',
-          transformMode: 'off',
-          gizmoDragging: false,
-          draggingFurnitureId: null,
+      selectSurface: (surface, roomId, autoFocus = false) =>
+        set((state) => {
+          const nextCam = autoFocus
+            ? pickCameraPresetIfOutOfView(
+                state.cameraPreset,
+                state.viewMode,
+                getCameraForSurface(surface).preferred,
+                getCameraForSurface(surface).visibleIn
+              )
+            : null
+          return {
+            selected: { kind: 'surface', id: surface, roomId },
+            activeTab: 'materials',
+            transformMode: 'off',
+            gizmoDragging: false,
+            draggingFurnitureId: null,
+            ...(nextCam
+              ? { cameraPreset: nextCam, cameraTrigger: state.cameraTrigger + 1 }
+              : {}),
+          }
         }),
 
-      selectFurniture: (anchorId) =>
-        set({
-          selected: { kind: 'furniture', anchorId },
-          activeTab: 'furniture',
-          gizmoDragging: false,
+      selectFurniture: (anchorId, autoFocus = false) =>
+        set((state) => {
+          const nextCam = autoFocus
+            ? pickCameraPresetIfOutOfView(
+                state.cameraPreset,
+                state.viewMode,
+                getCameraForAnchor(anchorId).preferred,
+                getCameraForAnchor(anchorId).visibleIn
+              )
+            : null
+          return {
+            selected: { kind: 'furniture', anchorId },
+            activeTab: 'furniture',
+            gizmoDragging: false,
+            ...(nextCam
+              ? { cameraPreset: nextCam, cameraTrigger: state.cameraTrigger + 1 }
+              : {}),
+          }
         }),
 
-      selectDecor: (id, roomId) =>
-        set({
-          selected: { kind: 'decor', id, roomId },
-          activeTab: id.startsWith('chandelier') ? 'lighting' : 'materials',
-          transformMode: 'off',
-          gizmoDragging: false,
-          draggingFurnitureId: null,
+      selectDecor: (id, roomId, autoFocus = false) =>
+        set((state) => {
+          const nextCam = autoFocus
+            ? pickCameraPresetIfOutOfView(
+                state.cameraPreset,
+                state.viewMode,
+                getCameraForDecor(id).preferred,
+                getCameraForDecor(id).visibleIn
+              )
+            : null
+          return {
+            selected: { kind: 'decor', id, roomId },
+            activeTab: id.startsWith('chandelier') ? 'lighting' : 'materials',
+            transformMode: 'off',
+            gizmoDragging: false,
+            draggingFurnitureId: null,
+            ...(nextCam
+              ? { cameraPreset: nextCam, cameraTrigger: state.cameraTrigger + 1 }
+              : {}),
+          }
         }),
 
-      selectRoom: (roomId) => {
+      selectRoom: (roomId, autoFocus = false) => {
         const room = getRoomById(roomId)
-        set({
-          selected: room
-            ? { kind: 'surface', id: room.surface, roomId: room.id }
-            : { kind: 'room', roomId },
-          activeTab: 'materials',
-          transformMode: 'off',
-          gizmoDragging: false,
-          draggingFurnitureId: null,
+        set((state) => {
+          const nextCam =
+            autoFocus && room
+              ? pickCameraPresetIfOutOfView(
+                  state.cameraPreset,
+                  state.viewMode,
+                  room.id === 'master'
+                    ? 'master'
+                    : room.id === 'bed1' || room.id === 'bed2' || room.id === 'guestBath'
+                      ? 'bedrooms'
+                      : room.id === 'kitchen'
+                        ? 'kitchen'
+                        : room.id === 'balcony'
+                          ? 'balcony'
+                          : 'living',
+                  room.id === 'master'
+                    ? ['master', 'overview', 'top']
+                    : room.id === 'bed1' || room.id === 'bed2' || room.id === 'guestBath'
+                      ? ['bedrooms', 'overview', 'top']
+                      : room.id === 'kitchen'
+                        ? ['kitchen', 'overview', 'top']
+                        : room.id === 'balcony'
+                          ? ['balcony', 'southView', 'overview', 'top']
+                          : ['living', 'southView', 'overview', 'top']
+                )
+              : null
+          return {
+            selected: room
+              ? { kind: 'surface', id: room.surface, roomId: room.id }
+              : { kind: 'room', roomId },
+            activeTab: 'materials',
+            transformMode: 'off',
+            gizmoDragging: false,
+            draggingFurnitureId: null,
+            ...(nextCam
+              ? { cameraPreset: nextCam, cameraTrigger: state.cameraTrigger + 1 }
+              : {}),
+          }
         })
       },
 
       setDecorFinish: (partial) =>
-        set((state) => ({
-          decorFinish: sanitizeDecorFinish({
-            ...state.decorFinish,
-            ...partial,
-          }),
-        })),
+        set((state) => {
+          const nextOverrides = { ...state.decorFinishOverrides }
+          if (partial.tvWallSlats !== undefined) delete nextOverrides.masterHeadboard
+          if (partial.curtainStyle !== undefined) {
+            delete nextOverrides.curtainLiving
+            delete nextOverrides.curtainMaster
+          }
+          if (partial.rugStyle !== undefined) {
+            delete nextOverrides.rugLiving
+            delete nextOverrides.rugMaster
+          }
+          if (partial.wardrobeStyle !== undefined) {
+            delete nextOverrides.wardrobeMaster
+            delete nextOverrides.wardrobeBed1
+            delete nextOverrides.wardrobeBed2
+            delete nextOverrides.laundryCabinet
+            delete nextOverrides.entryCabinet
+            delete nextOverrides.kitchenCabinets
+            delete nextOverrides.bathFixtures
+          }
+          if (partial.sideboardStyle !== undefined) {
+            delete nextOverrides.sideboard
+            delete nextOverrides.balconySet
+          }
+          if (partial.artworkStyle !== undefined) {
+            delete nextOverrides.artworkLiving
+            delete nextOverrides.artworkFoyer
+          }
+          if (partial.doorStyle !== undefined) {
+            delete nextOverrides.doors
+          }
+          return {
+            decorFinish: sanitizeDecorFinish({
+              ...state.decorFinish,
+              ...partial,
+            }),
+            decorFinishOverrides: nextOverrides,
+          }
+        }),
 
       setDecorElementFinish: (decorId, optionId) =>
-        set((state) => ({
-          decorFinishOverrides: {
-            ...state.decorFinishOverrides,
-            [decorId]: optionId,
-          },
-        })),
+        set((state) => {
+          const camRule = getCameraForDecor(decorId)
+          const nextCam = pickCameraPresetIfOutOfView(
+            state.cameraPreset,
+            state.viewMode,
+            camRule.preferred,
+            camRule.visibleIn
+          )
+          return {
+            decorFinishOverrides: {
+              ...state.decorFinishOverrides,
+              [decorId]: optionId,
+            },
+            ...(nextCam
+              ? { cameraPreset: nextCam, cameraTrigger: state.cameraTrigger + 1 }
+              : {}),
+          }
+        }),
 
       clearDecorElementFinish: (decorId) =>
         set((state) => {
@@ -748,13 +929,25 @@ export const useDecorStore = create<DecorStoreState>()(
           return { furnitureFinishOverrides: next }
         }),
 
-      setRoomFloorMaterial: (roomId, materialId) =>
+      setRoomFloorMaterial: (roomId, materialId) => {
+        const asset = getMaterialById(materialId)
+        const room = getRoomById(roomId)
         set((state) => ({
           roomFloorOverrides: {
             ...state.roomFloorOverrides,
             [roomId]: materialId,
           },
-        })),
+          ...(asset
+            ? {
+                toast: {
+                  id: ++toastSeq,
+                  message: `已单独更换「${room?.name ?? roomId}」地面：${asset.name}`,
+                  tone: 'success' as const,
+                },
+              }
+            : {}),
+        }))
+      },
 
       clearRoomFloorMaterial: (roomId) =>
         set((state) => {
@@ -1082,24 +1275,49 @@ export const useDecorStore = create<DecorStoreState>()(
 
       setSurfaceMaterial: (surface, materialId) => {
         const asset = getMaterialOrFallback(materialId, surface)
-        set((state) => ({
-          surfaceMaterial: {
-            ...state.surfaceMaterial,
-            [surface]: asset.id,
-          },
-          surfaceRepeat: {
-            ...state.surfaceRepeat,
-            [surface]: [...asset.repeat] as [number, number],
-          },
-          surfaceUpload: {
-            ...state.surfaceUpload,
-            [surface]: null,
-          },
-          previousSurfaceMaterial: {
-            ...state.previousSurfaceMaterial,
-            [surface]: asset.id,
-          },
-        }))
+        set((state) => {
+          // 切换大区材质时自动清除该大区下各单间的旧覆盖，杜绝“点了材质卡片却被单间覆盖拦住无反应”！
+          const nextRoomOverrides = { ...state.roomFloorOverrides }
+          for (const room of ROOM_SPECS) {
+            if (room.surface === surface) {
+              delete nextRoomOverrides[room.id]
+            }
+          }
+          const camRule = getCameraForSurface(surface)
+          const nextCam = pickCameraPresetIfOutOfView(
+            state.cameraPreset,
+            state.viewMode,
+            camRule.preferred,
+            camRule.visibleIn
+          )
+          return {
+            surfaceMaterial: {
+              ...state.surfaceMaterial,
+              [surface]: asset.id,
+            },
+            surfaceRepeat: {
+              ...state.surfaceRepeat,
+              [surface]: [...asset.repeat] as [number, number],
+            },
+            surfaceUpload: {
+              ...state.surfaceUpload,
+              [surface]: null,
+            },
+            roomFloorOverrides: nextRoomOverrides,
+            previousSurfaceMaterial: {
+              ...state.previousSurfaceMaterial,
+              [surface]: asset.id,
+            },
+            ...(nextCam
+              ? { cameraPreset: nextCam, cameraTrigger: state.cameraTrigger + 1 }
+              : {}),
+            toast: {
+              id: ++toastSeq,
+              message: `已切换${SURFACE_LABELS[surface]}：${asset.name}`,
+              tone: 'success',
+            },
+          }
+        })
       },
 
       setSurfaceRepeat: (surface, repeat) => {
@@ -1125,22 +1343,67 @@ export const useDecorStore = create<DecorStoreState>()(
       setFurnitureChoice: (anchorId, furnitureId) => {
         const item = getFurnitureById(furnitureId)
         if (!item) return
-        set((state) => ({
-          furnitureChoice: {
-            ...state.furnitureChoice,
-            [anchorId]: item.id,
-          },
-          furnitureTextureReport: {
-            ...state.furnitureTextureReport,
-            [anchorId]: null,
-          },
-        }))
+        const anchor = getAnchorById(anchorId)
+        set((state) => {
+          const camRule = getCameraForAnchor(anchorId)
+          const nextCam = pickCameraPresetIfOutOfView(
+            state.cameraPreset,
+            state.viewMode,
+            camRule.preferred,
+            camRule.visibleIn
+          )
+          // 若该家具之前被隐藏删除，换款时自动恢复显示
+          const curTr = state.furnitureTransforms[anchorId]
+          const nextTransforms =
+            curTr?.hidden
+              ? { ...state.furnitureTransforms, [anchorId]: { ...curTr, hidden: false } }
+              : state.furnitureTransforms
+          return {
+            furnitureChoice: {
+              ...state.furnitureChoice,
+              [anchorId]: item.id,
+            },
+            furnitureTransforms: nextTransforms,
+            furnitureTextureReport: {
+              ...state.furnitureTextureReport,
+              [anchorId]: null,
+            },
+            ...(nextCam
+              ? { cameraPreset: nextCam, cameraTrigger: state.cameraTrigger + 1 }
+              : {}),
+            toast: {
+              id: ++toastSeq,
+              message: `已更换${anchor?.label ?? ''}：${item.name}`,
+              tone: 'success',
+            },
+          }
+        })
       },
 
-      setTvSizeInches: (size) =>
-        set({
-          tvSizeInches: sanitizeTvSize(size),
-        }),
+      setTvSizeInches: (size) => {
+        const clean = sanitizeTvSize(size)
+        const spec = getTvSizeSpec(clean)
+        set((state) => {
+          const camRule = getCameraForAnchor('cabinet')
+          const nextCam = pickCameraPresetIfOutOfView(
+            state.cameraPreset,
+            state.viewMode,
+            camRule.preferred,
+            camRule.visibleIn
+          )
+          return {
+            tvSizeInches: clean,
+            ...(nextCam
+              ? { cameraPreset: nextCam, cameraTrigger: state.cameraTrigger + 1 }
+              : {}),
+            toast: {
+              id: ++toastSeq,
+              message: `电视已切换为 ${spec.label}（${spec.widthCm}×${spec.heightCm}cm）`,
+              tone: 'success',
+            },
+          }
+        })
+      },
 
       setFurnitureTransform: (anchorId, partial) => {
         set((state) => {
@@ -1354,12 +1617,21 @@ export const useDecorStore = create<DecorStoreState>()(
       },
 
       setCustomLighting: (partial) =>
-        set((state) => ({
-          customLighting: sanitizeCustomLighting({
-            ...state.customLighting,
-            ...partial,
-          }),
-        })),
+        set((state) => {
+          const nextOverrides = { ...state.decorFinishOverrides }
+          if (partial.ceilingStyle !== undefined) {
+            delete nextOverrides.chandelierLiving
+            delete nextOverrides.chandelierDining
+            delete nextOverrides.chandelierMaster
+          }
+          return {
+            customLighting: sanitizeCustomLighting({
+              ...state.customLighting,
+              ...partial,
+            }),
+            decorFinishOverrides: nextOverrides,
+          }
+        }),
 
       toggleRoomLabels: () => set((state) => ({ showRoomLabels: !state.showRoomLabels })),
 

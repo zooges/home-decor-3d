@@ -109,7 +109,7 @@ function getOrCreateOverrideFloorMaterial(materialId: string): THREE.MeshPhysica
   const isWood = asset.pattern === 'herringbone-wood' || asset.pattern === 'plank-wood'
   const mat = new THREE.MeshPhysicalMaterial({
     name: `RoomFloorOverride_${materialId}`,
-    color: asset.tintColor ?? asset.color,
+    color: asset.color,
     roughness: isStone ? 0.72 : isSoftMatte ? 0.86 : isWoodTile ? 0.84 : isWood ? 0.76 : 0.88,
     metalness: asset.metalness,
     clearcoat: isStone ? 0.30 : isSoftMatte ? 0.14 : isWoodTile ? 0.16 : isWood ? 0.22 : 0.08,
@@ -129,6 +129,7 @@ function getOrCreateOverrideFloorMaterial(materialId: string): THREE.MeshPhysica
     aoLoader.load(resolvePublicUrl(asset.mapUrl), (t) => {
       configure(t, true)
       mat.map = t
+      mat.color.set(asset.tintColor ?? '#ffffff')
       mat.needsUpdate = true
     })
   }

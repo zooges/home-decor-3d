@@ -1,9 +1,10 @@
 import { type ChangeEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { ANCHORS, getAnchorById } from '../catalog/anchors'
 import { BUILTIN_DECOR_IDS, BUILTIN_DECOR_SPECS } from '../catalog/decorElements'
-import { APARTMENT_DIMENSIONS, ROOM_SPECS } from '../catalog/floorPlan'
+import { APARTMENT_DIMENSIONS, getRoomById, ROOM_SPECS } from '../catalog/floorPlan'
 import {
   CATEGORY_LABELS,
+  FURNITURE_FINISH_OPTIONS,
   getFurnitureByCategory,
   getFurnitureOrFallback,
   getTvSizeSpec,
@@ -12,13 +13,14 @@ import {
 import {
   getMaterialOrFallback,
   getMaterialsBySurface,
-  SURFACE_IDS,
   SURFACE_LABELS,
 } from '../catalog/materials'
 import { getMaterialSwatchPreview } from '../scene/proceduralTextures'
 import { resolvePublicUrl } from '../scene/useOptionalGltf'
 import { getDefaultFurnitureTransform, useDecorStore } from '../store/useDecorStore'
 import type {
+  BuiltInDecorId,
+  CameraLensId,
   CeilingLightStyle,
   DockTab,
   LightingPresetId,
@@ -31,6 +33,7 @@ import {
   CheckIcon,
   CloseIcon,
   CubeIcon,
+  EditIcon,
   ImageFrameIcon,
   LampIcon,
   MoveIcon,
@@ -38,15 +41,32 @@ import {
   SofaIcon,
   SwatchIcon,
   TrashIcon,
-  UploadIcon,
+  VrEyeIcon,
 } from './Icons'
 import { SchemesPanel } from './SchemesPanel'
-import { SpecCard } from './SpecCard'
+import { DecorEditorControls } from './SpecCard'
 import { Uploader } from './Uploader'
 
 const MAX_GLB_BYTES = 60 * 1024 * 1024
 const MAX_X = Math.round((APARTMENT_DIMENSIONS.width / 2 - 0.2) * 100) / 100
 const MAX_Z = Math.round((APARTMENT_DIMENSIONS.depth / 2 - 0.2) * 100) / 100
+
+type QuickMaterialTarget =
+  | { kind: 'surface'; id: SurfaceId; label: string }
+  | { kind: 'decor'; id: BuiltInDecorId; label: string }
+
+const PRIMARY_MATERIAL_TARGETS: QuickMaterialTarget[] = [
+  { kind: 'surface', id: 'floor', label: '客餐厅地面' },
+  { kind: 'surface', id: 'bedroomFloor', label: '卧室地面' },
+  { kind: 'surface', id: 'wall', label: '全屋墙面' },
+  { kind: 'decor', id: 'doors', label: '室内房门' },
+  { kind: 'decor', id: 'tvWall', label: '电视背景墙' },
+  { kind: 'surface', id: 'wetFloor', label: '厨卫阳台' },
+]
+
+const SECONDARY_DECOR_IDS: BuiltInDecorId[] = BUILTIN_DECOR_IDS.filter(
+  (id) => id !== 'doors' && id !== 'tvWall' && !id.startsWith('chandelier')
+)
 
 const LIGHTING_PRESET_CARDS: Array<{
   id: LightingPresetId
@@ -65,10 +85,16 @@ const CEILING_STYLE_CARDS: Array<{
   title: string
   desc: string
 }> = [
-  { id: 'linear-brass', title: '线性黄铜吊灯', desc: '极简长条悬吊 · 餐厅/客厅' },
-  { id: 'ring-halo', title: '悬浮双环主灯', desc: '错层艺术光环 · 轻奢氛围' },
-  { id: 'molecular-globe', title: '中古分子球灯', desc: '黄铜枝干配磨砂玻璃球' },
-  { id: 'track-minimal', title: '极简磁吸无主灯', desc: '哑光黑嵌入式磁吸轨道' },
+  { id: 'linear-brass', title: '线性黄铜吊灯', desc: '极简长条悬吊' },
+  { id: 'ring-halo', title: '悬浮双环主灯', desc: '错层艺术光环' },
+  { id: 'molecular-globe', title: '中古分子球灯', desc: '黄铜配磨砂球' },
+  { id: 'track-minimal', title: '极简磁吸无主灯', desc: '嵌入式磁吸轨道' },
+]
+
+const LENS_OPTIONS: Array<{ id: CameraLensId; label: string }> = [
+  { id: 'wide', label: '21mm广角' },
+  { id: 'standard', label: '28mm标准' },
+  { id: 'eye', label: '35mm人眼' },
 ]
 
 function normalizeDegrees(radians: number): number {
@@ -76,50 +102,366 @@ function normalizeDegrees(radians: number): number {
   return deg < 0 ? deg + 360 : deg
 }
 
-function MaterialsTabPanel({ surface, onChangeSurface }: { surface: SurfaceId; onChangeSurface: (s: SurfaceId) => void }) {
+function MaterialsTabPanel({
+  surface,
+  onChangeSurface,
+  forceOpenUpload,
+}: {
+  surface: SurfaceId
+  onChangeSurface: (s: SurfaceId) => void
+  forceOpenUpload: boolean
+}) {
   const selected = useDecorStore((s) => s.selected)
   const activeMaterialId = useDecorStore((s) => s.surfaceMaterial[surface])
-  const surfaceUploadMap = useDecorStore((s) => s.surfaceUpload)
-  const decorUploadMap = useDecorStore((s) => s.decorUpload)
-  const hiddenDecor = useDecorStore((s) => s.hiddenDecor)
+  const roomFloorOverrides = useDecorStore((s) => s.roomFloorOverrides)
   const roomOverrides = useDecorStore((s) => s.roomOverrides)
+  const surfaceUploadMap = useDecorStore((s) => s.surfaceUpload)
+  const hiddenDecor = useDecorStore((s) => s.hiddenDecor)
   const uploadId = surfaceUploadMap[surface]
   const upload = useDecorStore((s) => (uploadId ? s.uploads[uploadId] : undefined))
   const repeat = useDecorStore((s) =>
     s.surfaceUpload[surface] ? s.surfaceUploadRepeat[surface] : s.surfaceRepeat[surface]
   )
+  const roomCustomGlb = useDecorStore((s) => s.roomCustomGlb)
+  const roomGlbReport = useDecorStore((s) => s.roomGlbReport)
+
   const setSurfaceMaterial = useDecorStore((s) => s.setSurfaceMaterial)
+  const setRoomFloorMaterial = useDecorStore((s) => s.setRoomFloorMaterial)
+  const clearRoomFloorMaterial = useDecorStore((s) => s.clearRoomFloorMaterial)
   const setSurfaceRepeat = useDecorStore((s) => s.setSurfaceRepeat)
   const clearSurfaceUpload = useDecorStore((s) => s.clearSurfaceUpload)
   const selectSurface = useDecorStore((s) => s.selectSurface)
   const selectDecor = useDecorStore((s) => s.selectDecor)
+  const selectRoom = useDecorStore((s) => s.selectRoom)
+  const deleteDecor = useDecorStore((s) => s.deleteDecor)
   const restoreDecor = useDecorStore((s) => s.restoreDecor)
   const restoreAllDeleted = useDecorStore((s) => s.restoreAllDeleted)
-  const selectRoom = useDecorStore((s) => s.selectRoom)
+  const enterVrAt = useDecorStore((s) => s.enterVrAt)
+  const updateRoomOverride = useDecorStore((s) => s.updateRoomOverride)
+  const resetRoomOverride = useDecorStore((s) => s.resetRoomOverride)
+  const setRoomCustomGlb = useDecorStore((s) => s.setRoomCustomGlb)
+  const showToast = useDecorStore((s) => s.showToast)
+
+  const [singleRoomScope, setSingleRoomScope] = useState(false)
+  const [editingRoom, setEditingRoom] = useState(false)
+  const [draftName, setDraftName] = useState('')
+  const [draftNote, setDraftNote] = useState('')
+  const roomGlbInputRef = useRef<HTMLInputElement>(null)
+
+  const activeDecorId: BuiltInDecorId | null =
+    selected?.kind === 'decor' && !selected.id.startsWith('chandelier') ? selected.id : null
+  const activeRoom =
+    selected?.kind === 'surface' && selected.roomId
+      ? getRoomById(selected.roomId)
+      : selected?.kind === 'room'
+        ? getRoomById(selected.roomId)
+        : undefined
+
+  // 切换选中房间时重置编辑表单；若该房间之前有独立地板覆盖，自动勾选“仅改本房”
+  useEffect(() => {
+    setEditingRoom(false)
+    if (activeRoom) {
+      setSingleRoomScope(Boolean(roomFloorOverrides[activeRoom.id]))
+    } else {
+      setSingleRoomScope(false)
+    }
+  }, [activeRoom?.id])
 
   const materials = useMemo(() => getMaterialsBySurface(surface), [surface])
-  const activeAsset = getMaterialOrFallback(activeMaterialId, surface)
+  const activeRoomMatId =
+    activeRoom && singleRoomScope ? roomFloorOverrides[activeRoom.id] ?? activeMaterialId : activeMaterialId
+  const activeAsset = getMaterialOrFallback(activeRoomMatId, surface)
   const deletedDecorIds = BUILTIN_DECOR_IDS.filter((id) => Boolean(hiddenDecor[id]))
 
-  const handleResetRepeat = () => {
-    if (upload) {
-      setSurfaceRepeat(surface, [1.5, 1.5])
+  const handleSelectSwatch = (matId: string) => {
+    if (activeRoom && singleRoomScope && surface !== 'wall' && surface !== 'ceiling') {
+      setRoomFloorMaterial(activeRoom.id, matId)
     } else {
-      setSurfaceRepeat(surface, activeAsset.repeat)
+      setSurfaceMaterial(surface, matId)
     }
+  }
+
+  const handleRoomGlbChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    if (!/\.glb$/i.test(file.name)) {
+      showToast('请选择 .glb 格式的整屋模型', 'error')
+      return
+    }
+    if (file.size > MAX_GLB_BYTES) {
+      showToast('模型文件超过 60MB', 'error')
+      return
+    }
+    setRoomCustomGlb({ url: URL.createObjectURL(file), name: file.name, sizeBytes: file.size })
+    showToast(`已载入自定义整屋模型「${file.name}」`, 'success')
   }
 
   return (
     <div className="dock__section">
-      {deletedDecorIds.length > 0 && (
-        <div className="deleted-tray" role="region" aria-label="已删除软硬装元素">
-          <div className="deleted-tray__head">
-            <span>已删除软硬装（点按恢复）</span>
+      {/* 1. 6 大高频硬装与房门入口 — 一眼直达，点击即换且镜头智能跟随 */}
+      <div className="quick-cat-grid" role="group" aria-label="选择要更换材质的部位">
+        {PRIMARY_MATERIAL_TARGETS.map((item) => {
+          const isActive =
+            item.kind === 'decor'
+              ? activeDecorId === item.id
+              : !activeDecorId && surface === item.id
+          return (
             <button
+              key={`${item.kind}-${item.id}`}
               type="button"
-              className="btn btn--subtle"
-              onClick={() => restoreAllDeleted()}
+              className={`quick-cat-btn ${isActive ? 'is-active' : ''}`}
+              aria-pressed={isActive}
+              onClick={() => {
+                if (item.kind === 'decor') {
+                  selectDecor(item.id, undefined, true)
+                } else {
+                  onChangeSurface(item.id)
+                  selectSurface(item.id, undefined, true)
+                }
+              }}
             >
+              {item.label}
+            </button>
+          )
+        })}
+      </div>
+
+      {/* 2A. 选中了房门 / 电视墙 / 任意软硬装时，直接在首屏展示精简头部 + 材质卡片 */}
+      {activeDecorId ? (
+        <div className="compact-focus-card">
+          <div className="compact-focus-card__head">
+            <div>
+              <div className="compact-focus-card__title">
+                {BUILTIN_DECOR_SPECS[activeDecorId].name}
+              </div>
+              <div className="compact-focus-card__sub">
+                {BUILTIN_DECOR_SPECS[activeDecorId].dimensionsText}
+              </div>
+            </div>
+            <div className="inline-actions">
+              {hiddenDecor[activeDecorId] ? (
+                <button
+                  type="button"
+                  className="btn btn--primary spec-vr-btn"
+                  onClick={() => restoreDecor(activeDecorId)}
+                >
+                  恢复
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn--danger-subtle spec-vr-btn"
+                  onClick={() => deleteDecor(activeDecorId)}
+                >
+                  <TrashIcon />
+                  <span>删除</span>
+                </button>
+              )}
+            </div>
+          </div>
+          {!hiddenDecor[activeDecorId] && <DecorEditorControls decorId={activeDecorId} />}
+        </div>
+      ) : (
+        <>
+          {/* 2B. 若在 3D 中点击了某个具体房间，显示紧凑单行房间信息 + 清晰作用范围切换（零重复列表、零冲突！） */}
+          {activeRoom && surface !== 'wall' && surface !== 'ceiling' && (
+            <div className="room-scope-bar">
+              <div className="room-scope-bar__top">
+                <div>
+                  <span className="room-scope-bar__name">
+                    {roomOverrides[activeRoom.id]?.customName || activeRoom.name}
+                  </span>
+                  <span className="room-scope-bar__meta">
+                    {activeRoom.areaSqm.toFixed(1)}㎡ · {activeRoom.widthM.toFixed(2)}×
+                    {activeRoom.depthM.toFixed(2)}m
+                  </span>
+                </div>
+                <div className="inline-actions">
+                  <button
+                    type="button"
+                    className="btn btn--subtle spec-vr-btn"
+                    onClick={() => {
+                      setDraftName(roomOverrides[activeRoom.id]?.customName ?? activeRoom.name)
+                      setDraftNote(roomOverrides[activeRoom.id]?.note ?? '')
+                      setEditingRoom((v) => !v)
+                    }}
+                  >
+                    <EditIcon />
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn--subtle spec-vr-btn"
+                    onClick={() => enterVrAt(activeRoom.vrBpX, activeRoom.vrBpZ, activeRoom.vrYaw)}
+                    title={`VR 进屋查看${activeRoom.name}`}
+                  >
+                    <VrEyeIcon />
+                    <span>进屋</span>
+                  </button>
+                </div>
+              </div>
+
+              {editingRoom && (
+                <div className="room-edit-box">
+                  <input
+                    type="text"
+                    className="scheme-input"
+                    value={draftName}
+                    maxLength={24}
+                    placeholder="自定义房间名称"
+                    onChange={(e) => setDraftName(e.target.value)}
+                  />
+                  <input
+                    type="text"
+                    className="scheme-input scheme-input--sub"
+                    value={draftNote}
+                    maxLength={120}
+                    placeholder="备注（如：铺木纹砖）"
+                    onChange={(e) => setDraftNote(e.target.value)}
+                  />
+                  <div className="room-edit-actions">
+                    <button
+                      type="button"
+                      className="btn btn--primary"
+                      onClick={() => {
+                        const clean = draftName.trim()
+                        updateRoomOverride(activeRoom.id, {
+                          customName: clean && clean !== activeRoom.name ? clean : '',
+                          note: draftNote.trim(),
+                        })
+                        setEditingRoom(false)
+                      }}
+                    >
+                      保存
+                    </button>
+                    {roomOverrides[activeRoom.id] && (
+                      <button
+                        type="button"
+                        className="btn btn--subtle"
+                        onClick={() => {
+                          resetRoomOverride(activeRoom.id)
+                          setEditingRoom(false)
+                        }}
+                      >
+                        恢复原名
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn--subtle"
+                      onClick={() => setEditingRoom(false)}
+                    >
+                      取消
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="scope-toggle" role="group" aria-label="换材应用范围">
+                <button
+                  type="button"
+                  className={`scope-toggle__btn ${!singleRoomScope ? 'is-active' : ''}`}
+                  onClick={() => {
+                    setSingleRoomScope(false)
+                    if (roomFloorOverrides[activeRoom.id]) {
+                      clearRoomFloorMaterial(activeRoom.id)
+                    }
+                  }}
+                >
+                  应用整个{SURFACE_LABELS[surface]}
+                </button>
+                <button
+                  type="button"
+                  className={`scope-toggle__btn ${singleRoomScope ? 'is-active' : ''}`}
+                  onClick={() => setSingleRoomScope(true)}
+                >
+                  仅改「{roomOverrides[activeRoom.id]?.customName || activeRoom.name}」
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* 当前材质标题与图卡（首屏即见，点击立变！） */}
+          <div className="section-head">
+            <h2 className="section-head__title">
+              {activeRoom && singleRoomScope
+                ? `${roomOverrides[activeRoom.id]?.customName || activeRoom.name}地板`
+                : SURFACE_LABELS[surface]}
+            </h2>
+            <span className="section-head__meta">
+              {upload && !singleRoomScope ? '自定义图片' : activeAsset.name}
+            </span>
+          </div>
+
+          {upload && !singleRoomScope && (
+            <div className="active-upload-banner">
+              <div className="active-upload-banner__top">
+                <img
+                  src={upload.objectUrl}
+                  alt={upload.name}
+                  className="active-upload-banner__thumb"
+                />
+                <div className="active-upload-banner__info">
+                  <div className="active-upload-banner__title">自定义贴图生效中</div>
+                  <div className="active-upload-banner__meta">{upload.name}</div>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn--subtle"
+                  onClick={() => clearSurfaceUpload(surface)}
+                >
+                  移除
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="swatch-grid">
+            {materials.map((item) => {
+              const isSelected = (!upload || singleRoomScope) && activeAsset.id === item.id
+              const preview = item.mapUrl
+                ? resolvePublicUrl(item.mapUrl)
+                : getMaterialSwatchPreview(item)
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`swatch-card ${isSelected ? 'is-selected' : ''}`}
+                  aria-pressed={isSelected}
+                  onClick={() => handleSelectSwatch(item.id)}
+                >
+                  <div className="swatch-card__thumb-wrap">
+                    <img
+                      src={preview}
+                      alt={item.name}
+                      className="swatch-card__thumb"
+                      style={
+                        item.mapUrl && item.tintColor && item.tintColor !== '#ffffff'
+                          ? { backgroundColor: item.tintColor, mixBlendMode: 'multiply' }
+                          : undefined
+                      }
+                    />
+                    {isSelected && (
+                      <span className="swatch-card__check">
+                        <CheckIcon />
+                      </span>
+                    )}
+                  </div>
+                  <span className="swatch-card__name">{item.name}</span>
+                  <span className="swatch-card__desc">{item.subtitle}</span>
+                </button>
+              )
+            })}
+          </div>
+        </>
+      )}
+
+      {/* 已删除元素恢复条（仅在有删除项时出现） */}
+      {deletedDecorIds.length > 0 && (
+        <div className="deleted-tray" role="region" aria-label="已删除软硬装">
+          <div className="deleted-tray__head">
+            <span>已删除元素（点按恢复）</span>
+            <button type="button" className="btn btn--subtle" onClick={() => restoreAllDeleted()}>
               全部恢复
             </button>
           </div>
@@ -131,68 +473,44 @@ function MaterialsTabPanel({ surface, onChangeSurface }: { surface: SurfaceId; o
                 className="selector-chip selector-chip--restore"
                 onClick={() => restoreDecor(id)}
               >
-                <span>+ 恢复{BUILTIN_DECOR_SPECS[id].shortName}</span>
+                <span>+ {BUILTIN_DECOR_SPECS[id].shortName}</span>
               </button>
             ))}
           </div>
         </div>
       )}
 
-      <div className="section-head">
-        <h2 className="section-head__title">全屋 21 组独立软硬装</h2>
-        <span className="section-head__meta">皆可单件换材或删除</span>
-      </div>
-
-      <div className="dock__selector-row dock__selector-row--scroll" role="group" aria-label="选择可编辑软硬装">
-        {BUILTIN_DECOR_IDS.map((id) => {
-          const spec = BUILTIN_DECOR_SPECS[id]
-          const active = selected?.kind === 'decor' && selected.id === id
-          const isDel = Boolean(hiddenDecor[id])
-          const hasUpload =
-            (id === 'tvWall' && Boolean(decorUploadMap.tvWall)) ||
-            (id === 'artworkLiving' && Boolean(decorUploadMap.artworkLiving)) ||
-            (id === 'artworkFoyer' && Boolean(decorUploadMap.artworkFoyer))
-          return (
-            <button
-              key={id}
-              type="button"
-              className={`selector-chip ${active ? 'is-active' : ''} ${isDel ? 'is-deleted' : ''}`}
-              aria-pressed={active}
-              onClick={() => selectDecor(id)}
-            >
-              <span>{spec.shortName}</span>
-              {isDel && <span className="selector-chip__badge selector-chip__badge--muted">已删</span>}
-              {!isDel && hasUpload && <span className="selector-chip__badge">图</span>}
-            </button>
-          )
-        })}
-      </div>
-
+      {/* 3. 收纳更多次高频软硬装与天花，不再刷屏 */}
       <details className="pro-disclosure">
         <summary className="pro-disclosure__summary">
-          <span>全屋 10 间房实测参数与编辑</span>
-          <span className="pro-disclosure__meta">套内 101.2㎡</span>
+          <span>更多软硬装（衣柜 / 窗帘 / 地毯 / 厨卫 / 天花）</span>
+          <span className="pro-disclosure__meta">点击展开</span>
         </summary>
         <div className="pro-disclosure__body">
-          <div className="room-chip-grid" role="group" aria-label="查看任意房间实测参数">
-            {ROOM_SPECS.map((room) => {
-              const active =
-                (selected?.kind === 'surface' && selected.roomId === room.id) ||
-                (selected?.kind === 'room' && selected.roomId === room.id)
-              const labelName = roomOverrides[room.id]?.customName || room.name
+          <div className="dock__selector-row">
+            <button
+              type="button"
+              className={`selector-chip ${!activeDecorId && surface === 'ceiling' ? 'is-active' : ''}`}
+              onClick={() => {
+                onChangeSurface('ceiling')
+                selectSurface('ceiling', undefined, true)
+              }}
+            >
+              全屋天花
+            </button>
+            {SECONDARY_DECOR_IDS.map((id) => {
+              const spec = BUILTIN_DECOR_SPECS[id]
+              const active = activeDecorId === id
+              const isDel = Boolean(hiddenDecor[id])
               return (
                 <button
-                  key={room.id}
+                  key={id}
                   type="button"
-                  className={`room-chip ${active ? 'is-active' : ''}`}
-                  aria-pressed={active}
-                  onClick={() => {
-                    onChangeSurface(room.surface)
-                    selectRoom(room.id)
-                  }}
+                  className={`selector-chip ${active ? 'is-active' : ''} ${isDel ? 'is-deleted' : ''}`}
+                  onClick={() => selectDecor(id, undefined, true)}
                 >
-                  <span className="room-chip__name">{labelName}</span>
-                  <span className="room-chip__area">{room.areaSqm.toFixed(1)}㎡</span>
+                  <span>{spec.shortName}</span>
+                  {isDel && <span className="selector-chip__badge selector-chip__badge--muted">已删</span>}
                 </button>
               )
             })}
@@ -200,147 +518,126 @@ function MaterialsTabPanel({ surface, onChangeSurface }: { surface: SurfaceId; o
         </div>
       </details>
 
-      <div className="section-head">
-        <h2 className="section-head__title">墙地顶大面材质</h2>
-        <span className="section-head__meta">1K 实拍 PBR</span>
-      </div>
+      {/* 4. 收纳单间选择、花纹密度与上传图片 */}
+      <details className="pro-disclosure" open={forceOpenUpload || undefined}>
+        <summary className="pro-disclosure__summary">
+          <span>单间选择 / 花纹密度 / 上传自定义图片</span>
+          <span className="pro-disclosure__meta">进阶</span>
+        </summary>
+        <div className="pro-disclosure__body">
+          <div className="room-chip-grid">
+            {ROOM_SPECS.map((room) => {
+              const isAct = activeRoom?.id === room.id
+              return (
+                <button
+                  key={room.id}
+                  type="button"
+                  className={`room-chip ${isAct ? 'is-active' : ''}`}
+                  onClick={() => {
+                    onChangeSurface(room.surface)
+                    selectRoom(room.id, true)
+                  }}
+                >
+                  <span className="room-chip__name">
+                    {roomOverrides[room.id]?.customName || room.name}
+                  </span>
+                  <span className="room-chip__area">{room.areaSqm.toFixed(1)}㎡</span>
+                </button>
+              )
+            })}
+          </div>
 
-      <div className="dock__selector-row" role="group" aria-label="选择房间表面">
-        {SURFACE_IDS.map((id) => {
-          const active = selected?.kind !== 'decor' && surface === id
-          const hasUpload = Boolean(surfaceUploadMap[id])
-          return (
-            <button
-              key={id}
-              type="button"
-              className={`selector-chip ${active ? 'is-active' : ''}`}
-              aria-pressed={active}
-              onClick={() => {
-                onChangeSurface(id)
-                selectSurface(id)
-              }}
-            >
-              <span>{SURFACE_LABELS[id]}</span>
-              {hasUpload && <span className="selector-chip__badge">图</span>}
-            </button>
-          )
-        })}
-      </div>
-
-      <div className="section-head">
-        <h2 className="section-head__title">{SURFACE_LABELS[surface]}材质</h2>
-        <span className="section-head__meta">
-          {upload ? '自定义图片' : activeAsset.name}
-        </span>
-      </div>
-
-      {upload && (
-        <div className="active-upload-banner">
-          <div className="active-upload-banner__top">
-            <img
-              src={upload.objectUrl}
-              alt={upload.name}
-              className="active-upload-banner__thumb"
-            />
-            <div className="active-upload-banner__info">
-              <div className="active-upload-banner__title">已铺设自定义图片材料</div>
-              <div className="active-upload-banner__meta">
-                {upload.name} ({upload.width}×{upload.height}, {formatFileSize(upload.sizeBytes)})
+          {!activeDecorId && (
+            <div className="repeat-panel">
+              <div className="repeat-panel__head">
+                <span>花纹缩放密度</span>
+                <button
+                  type="button"
+                  className="btn btn--subtle"
+                  onClick={() =>
+                    setSurfaceRepeat(surface, upload ? [1.5, 1.5] : activeAsset.repeat)
+                  }
+                >
+                  恢复默认
+                </button>
+              </div>
+              <div className="repeat-grid">
+                <label className="repeat-field">
+                  <span className="repeat-field__label">
+                    <span>横向</span>
+                    <span>{repeat[0]}</span>
+                  </span>
+                  <input
+                    type="range"
+                    min={0.5}
+                    max={12}
+                    step={0.5}
+                    value={repeat[0]}
+                    className="repeat-field__range"
+                    onChange={(e) => setSurfaceRepeat(surface, [Number(e.target.value), repeat[1]])}
+                  />
+                </label>
+                <label className="repeat-field">
+                  <span className="repeat-field__label">
+                    <span>纵向</span>
+                    <span>{repeat[1]}</span>
+                  </span>
+                  <input
+                    type="range"
+                    min={0.5}
+                    max={12}
+                    step={0.5}
+                    value={repeat[1]}
+                    className="repeat-field__range"
+                    onChange={(e) => setSurfaceRepeat(surface, [repeat[0], Number(e.target.value)])}
+                  />
+                </label>
               </div>
             </div>
-            <button
-              type="button"
-              className="btn btn--subtle"
-              onClick={() => clearSurfaceUpload(surface)}
-            >
-              移除
-            </button>
-          </div>
-        </div>
-      )}
+          )}
 
-      <div className="swatch-grid">
-        {materials.map((item) => {
-          const isSelected = !upload && activeMaterialId === item.id
-          const preview = item.mapUrl
-            ? resolvePublicUrl(item.mapUrl)
-            : getMaterialSwatchPreview(item)
-          return (
-            <button
-              key={item.id}
-              type="button"
-              className={`swatch-card ${isSelected ? 'is-selected' : ''}`}
-              aria-pressed={isSelected}
-              onClick={() => setSurfaceMaterial(surface, item.id)}
-            >
-              <div className="swatch-card__thumb-wrap">
-                <img
-                  src={preview}
-                  alt={item.name}
-                  className="swatch-card__thumb"
-                  style={
-                    item.mapUrl && item.tintColor && item.tintColor !== '#ffffff'
-                      ? { backgroundColor: item.tintColor, mixBlendMode: 'multiply' }
-                      : undefined
-                  }
+          <Uploader />
+
+          <div className="glb-card">
+            <div className="glb-card__top">
+              <span className="inline-icon-label glb-card__title">
+                <CubeIcon />
+                <span>导入自定义整屋 .glb</span>
+              </span>
+              <div className="inline-actions">
+                <input
+                  ref={roomGlbInputRef}
+                  type="file"
+                  accept=".glb"
+                  className="sr-only"
+                  onChange={handleRoomGlbChange}
                 />
-                {isSelected && (
-                  <span className="swatch-card__check">
-                    <CheckIcon />
-                  </span>
+                <button
+                  type="button"
+                  className="btn btn--subtle"
+                  onClick={() => roomGlbInputRef.current?.click()}
+                >
+                  选择 .glb
+                </button>
+                {roomCustomGlb && (
+                  <button
+                    type="button"
+                    className="btn btn--subtle"
+                    onClick={() => setRoomCustomGlb(null)}
+                  >
+                    恢复
+                  </button>
                 )}
               </div>
-              <span className="swatch-card__name">{item.name}</span>
-              <span className="swatch-card__desc">{item.subtitle}</span>
-            </button>
-          )
-        })}
-      </div>
-
-      <div className="repeat-panel">
-        <div className="repeat-panel__head">
-          <span>花纹大小与铺贴密度</span>
-          <button
-            type="button"
-            className="btn btn--subtle"
-            onClick={handleResetRepeat}
-          >
-            恢复默认
-          </button>
+            </div>
+            {roomCustomGlb && roomGlbReport && (
+              <div className="glb-card__meta">
+                {roomCustomGlb.name}（{formatFileSize(roomCustomGlb.sizeBytes)}）
+              </div>
+            )}
+          </div>
         </div>
-        <div className="repeat-grid">
-          <label className="repeat-field">
-            <span className="repeat-field__label">
-              <span>横向 (U)</span>
-              <span>{repeat[0]}</span>
-            </span>
-            <input
-              type="range"
-              min={0.5}
-              max={12}
-              step={0.5}
-              value={repeat[0]}
-              className="repeat-field__range"
-              onChange={(e) => setSurfaceRepeat(surface, [Number(e.target.value), repeat[1]])}
-            />
-          </label>
-          <label className="repeat-field">
-            <span className="repeat-field__label">
-              <span>纵向 (V)</span>
-              <span>{repeat[1]}</span>
-            </span>
-            <input
-              type="range"
-              min={0.5}
-              max={12}
-              step={0.5}
-              value={repeat[1]}
-              className="repeat-field__range"
-              onChange={(e) => setSurfaceRepeat(surface, [repeat[0], Number(e.target.value)])}
-            />
-          </label>
-        </div>
-      </div>
+      </details>
     </div>
   )
 }
@@ -356,18 +653,19 @@ function FurnitureTabPanel({
   const choiceId = useDecorStore((s) => s.furnitureChoice[anchor.id])
   const allTransforms = useDecorStore((s) => s.furnitureTransforms)
   const customTransform = allTransforms[anchor.id]
+  const furnitureFinishId = useDecorStore((s) => s.furnitureFinishOverrides[anchor.id] ?? 'default')
   const furnitureUploadMap = useDecorStore((s) => s.furnitureUpload)
   const uploadId = furnitureUploadMap[anchor.id]
   const upload = useDecorStore((s) => (uploadId ? s.uploads[uploadId] : undefined))
   const report = useDecorStore((s) => s.furnitureTextureReport[anchor.id])
   const customGlb = useDecorStore((s) => s.furnitureCustomGlb[anchor.id])
-  const modelReport = useDecorStore((s) => s.furnitureModelReport[anchor.id])
   const transformMode = useDecorStore((s) => s.transformMode)
   const snapToGrid = useDecorStore((s) => s.snapToGrid)
   const tvSizeInches = useDecorStore((s) => s.tvSizeInches)
 
   const selectFurniture = useDecorStore((s) => s.selectFurniture)
   const setFurnitureChoice = useDecorStore((s) => s.setFurnitureChoice)
+  const setFurnitureFinish = useDecorStore((s) => s.setFurnitureFinish)
   const setTvSizeInches = useDecorStore((s) => s.setTvSizeInches)
   const setFurnitureTransform = useDecorStore((s) => s.setFurnitureTransform)
   const resetFurnitureTransform = useDecorStore((s) => s.resetFurnitureTransform)
@@ -388,41 +686,229 @@ function FurnitureTabPanel({
   const transform = customTransform ?? getDefaultFurnitureTransform(anchor.id)
   const deg = normalizeDegrees(transform.rotationY)
   const isBillboard = Boolean(upload && report?.mode === 'billboard')
+  const tvSpec = current.supportsTvSize ? getTvSizeSpec(tvSizeInches) : null
 
-  const rotateByDegrees = (deltaDeg: number) => {
-    setFurnitureTransform(anchor.id, {
-      rotationY: transform.rotationY + (deltaDeg * Math.PI) / 180,
-    })
-  }
+  const liveDims = current.baseDimensionsCm
+    ? `${Math.round(current.baseDimensionsCm[0] * transform.scale)} × ${Math.round(
+        current.baseDimensionsCm[1] * transform.scale
+      )} × ${Math.round(current.baseDimensionsCm[2] * transform.scale)} cm`
+    : current.dimensions
 
   const handleGlbFileChange = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     e.target.value = ''
     if (!file) return
     if (!/\.glb$/i.test(file.name)) {
-      showToast('仅支持 glTF 2.0 Binary (.glb) 格式模型', 'error')
+      showToast('仅支持 .glb 模型文件', 'error')
       return
     }
     if (file.size > MAX_GLB_BYTES) {
-      showToast('模型文件超过 60MB，建议在 Blender 导出时勾选 Draco 压缩', 'error')
+      showToast('模型文件超过 60MB', 'error')
       return
     }
-    const url = URL.createObjectURL(file)
-    setFurnitureCustomGlb(anchor.id, { url, name: file.name, sizeBytes: file.size })
-    showToast(`已载入高精度模型「${file.name}」到${anchor.label}`, 'success')
+    setFurnitureCustomGlb(anchor.id, {
+      url: URL.createObjectURL(file),
+      name: file.name,
+      sizeBytes: file.size,
+    })
+    showToast(`已载入「${file.name}」到${anchor.label}`, 'success')
   }
 
   return (
     <div className="dock__section">
-      {deletedAnchors.length > 0 && (
-        <div className="deleted-tray" role="region" aria-label="已删除家具与盆栽">
-          <div className="deleted-tray__head">
-            <span>已删除元素（点按恢复）</span>
+      {/* 1. 选家具位置（点哪件，镜头自动对准哪件！） */}
+      <div className="dock__selector-row" role="group" aria-label="选择家具位置">
+        {ANCHORS.map((item) => {
+          const active = anchor.id === item.id
+          const isDel = Boolean(allTransforms[item.id]?.hidden)
+          const shortLabel = item.id === 'cabinet' ? '电视柜/架' : item.id === 'dining' ? '餐桌' : item.label
+          return (
+            <button
+              key={item.id}
+              type="button"
+              className={`selector-chip ${active ? 'is-active' : ''} ${isDel ? 'is-deleted' : ''}`}
+              aria-pressed={active}
+              onClick={() => {
+                onChangeAnchor(item.id)
+                if (isDel) {
+                  restoreFurniture(item.id)
+                } else {
+                  selectFurniture(item.id, true)
+                }
+              }}
+            >
+              <span>{shortLabel}</span>
+              {isDel && <span className="selector-chip__badge selector-chip__badge--muted">已删</span>}
+            </button>
+          )
+        })}
+      </div>
+
+      {/* 2. 选中电视架/电视柜时，直接在最醒目位置展示 55~98 寸尺寸栏！ */}
+      {tvSpec && (
+        <div className="tv-size-card" role="region" aria-label="电视屏幕尺寸切换">
+          <div className="tv-size-card__head">
+            <span>电视屏幕尺寸</span>
+            <span className="tv-size-card__meta">
+              {tvSpec.label} · {tvSpec.widthCm}×{tvSpec.heightCm}cm（视距 {tvSpec.idealDistance}）
+            </span>
+          </div>
+          <div className="tv-size-row" role="group" aria-label="快捷切换电视尺寸">
+            {TV_SIZE_OPTIONS.map((opt) => {
+              const active = tvSizeInches === opt.inches
+              return (
+                <button
+                  key={opt.inches}
+                  type="button"
+                  className={`tv-size-btn ${active ? 'is-active' : ''}`}
+                  aria-pressed={active}
+                  onClick={() => setTvSizeInches(opt.inches)}
+                >
+                  {opt.label}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* 3. 款式卡片首屏直达（不再被大参数卡顶出屏幕！） */}
+      <div className="section-head">
+        <h2 className="section-head__title">
+          {anchor.id === 'cabinet' ? '电视柜 / 可移动电视架' : `${anchor.label}（${CATEGORY_LABELS[anchor.category]}）`}
+        </h2>
+        <div className="inline-actions">
+          <span className="section-head__meta">{liveDims}</span>
+          {transform.hidden ? (
+            <button
+              type="button"
+              className="btn btn--primary spec-vr-btn"
+              onClick={() => restoreFurniture(anchor.id)}
+            >
+              恢复
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="btn btn--danger-subtle spec-vr-btn"
+              onClick={() => deleteFurniture(anchor.id)}
+            >
+              <TrashIcon />
+              <span>删除</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="furniture-list">
+        {items.map((item) => {
+          const isSelected = !customGlb && current.id === item.id
+          return (
+            <button
+              key={item.id}
+              type="button"
+              className={`furniture-card ${isSelected ? 'is-selected' : ''}`}
+              aria-pressed={isSelected}
+              onClick={() => {
+                if (customGlb) setFurnitureCustomGlb(anchor.id, null)
+                setFurnitureChoice(anchor.id, item.id)
+                selectFurniture(anchor.id, true)
+              }}
+            >
+              <span className="furniture-card__duo" aria-hidden="true">
+                <span className="furniture-card__duo-a" style={{ backgroundColor: item.swatchColor }} />
+                <span className="furniture-card__duo-b" style={{ backgroundColor: item.secondaryColor }} />
+              </span>
+              <span className="furniture-card__content">
+                <span className="furniture-card__top">
+                  <span className="furniture-card__name">{item.name}</span>
+                  <span className="furniture-card__dims">{item.dimensions}</span>
+                </span>
+                <span className="furniture-card__sub">{item.subtitle}</span>
+              </span>
+            </button>
+          )
+        })}
+      </div>
+
+      {/* 4. 紧凑单件换色 + 缩放条 */}
+      <div className="compact-focus-card">
+        <div className="decor-swatch-block">
+          <div className="decor-swatch-block__head">
+            <span>单件配色 / 材质</span>
+            <span className="decor-swatch-block__val">
+              {FURNITURE_FINISH_OPTIONS.find((f) => f.id === furnitureFinishId)?.name ?? '模型原色'}
+            </span>
+          </div>
+          <div className="decor-swatch-grid">
+            {FURNITURE_FINISH_OPTIONS.map((opt) => {
+              const isSel = furnitureFinishId === opt.id
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  className={`decor-chip ${isSel ? 'is-selected' : ''}`}
+                  aria-pressed={isSel}
+                  onClick={() => setFurnitureFinish(anchor.id, opt.id)}
+                >
+                  <span className="decor-chip__dot" style={{ backgroundColor: opt.swatch }} />
+                  <span className="decor-chip__name">{opt.name}</span>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+
+        <label className="repeat-field">
+          <span className="repeat-field__label">
+            <span>尺寸比例微调（实时 {liveDims}）</span>
+            <span>{Math.round(transform.scale * 100)}%</span>
+          </span>
+          <input
+            type="range"
+            min={0.65}
+            max={1.35}
+            step={0.02}
+            value={transform.scale}
+            disabled={transform.hidden}
+            className="repeat-field__range"
+            onChange={(e) => setFurnitureTransform(anchor.id, { scale: Number(e.target.value) })}
+          />
+        </label>
+      </div>
+
+      {upload && (
+        <div className={`active-upload-banner ${isBillboard ? 'active-upload-banner--billboard' : ''}`}>
+          <div className="active-upload-banner__top">
+            <img src={upload.objectUrl} alt={upload.name} className="active-upload-banner__thumb" />
+            <div className="active-upload-banner__info">
+              <div className="active-upload-banner__title">
+                {isBillboard ? (
+                  <span className="inline-icon-label">
+                    <ImageFrameIcon /> 参考图片板
+                  </span>
+                ) : (
+                  `已贴图：${report?.matchedMaterials.join('、') || '已应用'}`
+                )}
+              </div>
+              <div className="active-upload-banner__meta">{upload.name}</div>
+            </div>
             <button
               type="button"
               className="btn btn--subtle"
-              onClick={() => restoreAllDeleted()}
+              onClick={() => clearFurnitureUpload(anchor.id)}
             >
+              移除
+            </button>
+          </div>
+        </div>
+      )}
+
+      {deletedAnchors.length > 0 && (
+        <div className="deleted-tray" role="region" aria-label="已删除家具">
+          <div className="deleted-tray__head">
+            <span>已删除家具（点按恢复）</span>
+            <button type="button" className="btn btn--subtle" onClick={() => restoreAllDeleted()}>
               全部恢复
             </button>
           </div>
@@ -437,214 +923,26 @@ function FurnitureTabPanel({
                   restoreFurniture(item.id)
                 }}
               >
-                <span>+ 恢复{item.label}</span>
+                <span>+ {item.label}</span>
               </button>
             ))}
           </div>
         </div>
       )}
 
-      <div className="dock__selector-row" role="group" aria-label="选择样板间家具">
-        {ANCHORS.map((item) => {
-          const active = anchor.id === item.id
-          const hasUpload = Boolean(furnitureUploadMap[item.id])
-          const isDel = Boolean(allTransforms[item.id]?.hidden)
-          return (
-            <button
-              key={item.id}
-              type="button"
-              className={`selector-chip ${active ? 'is-active' : ''} ${isDel ? 'is-deleted' : ''}`}
-              aria-pressed={active}
-              onClick={() => {
-                onChangeAnchor(item.id)
-                if (isDel) {
-                  restoreFurniture(item.id)
-                } else {
-                  selectFurniture(item.id)
-                }
-              }}
-            >
-              <span>{item.label}</span>
-              {isDel && <span className="selector-chip__badge selector-chip__badge--muted">已删</span>}
-              {!isDel && hasUpload && <span className="selector-chip__badge">图</span>}
-            </button>
-          )
-        })}
-      </div>
-
-      <div className="section-head">
-        <h2 className="section-head__title">
-          {anchor.label}（{CATEGORY_LABELS[anchor.category]}）
-        </h2>
-        <div className="inline-actions">
-          <span className="section-head__meta">{current.dimensions}</span>
-          {transform.hidden ? (
-            <button
-              type="button"
-              className="btn btn--primary spec-vr-btn"
-              onClick={() => restoreFurniture(anchor.id)}
-            >
-              恢复
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="btn btn--danger-subtle spec-vr-btn"
-              onClick={() => deleteFurniture(anchor.id)}
-              title={`删除${anchor.label}`}
-            >
-              <TrashIcon />
-              <span>删除</span>
-            </button>
-          )}
-        </div>
-      </div>
-
-      <div className="drag-tip-banner">
-        <MoveIcon />
-        <span>在画面中直接按住选中的家具即可拖移位置，底部快捷栏可一键旋转与缩放。</span>
-      </div>
-
-      {current.supportsTvSize && (
-        <div className="repeat-panel" role="region" aria-label="电视屏幕尺寸切换">
-          <div className="repeat-panel__head">
-            <span>电视屏幕尺寸</span>
-            <span className="section-head__meta">
-              {getTvSizeSpec(tvSizeInches).label} · {getTvSizeSpec(tvSizeInches).widthCm}×{getTvSizeSpec(tvSizeInches).heightCm}cm（推荐视距 {getTvSizeSpec(tvSizeInches).idealDistance}）
-            </span>
-          </div>
-          <div className="dock__selector-row" role="group" aria-label="快捷切换电视尺寸">
-            {TV_SIZE_OPTIONS.map((opt) => {
-              const active = tvSizeInches === opt.inches
-              return (
-                <button
-                  key={opt.inches}
-                  type="button"
-                  className={`selector-chip ${active ? 'is-active' : ''}`}
-                  aria-pressed={active}
-                  onClick={() => setTvSizeInches(opt.inches)}
-                >
-                  <span>{opt.label}</span>
-                  <span className="selector-chip__badge selector-chip__badge--muted">{opt.tag}</span>
-                </button>
-              )
-            })}
-          </div>
-        </div>
-      )}
-
-      {upload && (
-        <div
-          className={`active-upload-banner ${
-            isBillboard ? 'active-upload-banner--billboard' : ''
-          }`}
-          role="status"
-        >
-          <div className="active-upload-banner__top">
-            <img
-              src={upload.objectUrl}
-              alt={upload.name}
-              className="active-upload-banner__thumb"
-            />
-            <div className="active-upload-banner__info">
-              <div className="active-upload-banner__title">
-                {isBillboard ? (
-                  <span className="inline-icon-label">
-                    <ImageFrameIcon />
-                    当前展示为参考图片板（平面图片）
-                  </span>
-                ) : (
-                  `已贴图至材质：${report?.matchedMaterials.join('、') || '识别中'}`
-                )}
-              </div>
-              <div className="active-upload-banner__meta">
-                {upload.name} ({upload.width}×{upload.height})
-              </div>
-            </div>
-            <button
-              type="button"
-              className="btn btn--subtle"
-              onClick={() => clearFurnitureUpload(anchor.id)}
-            >
-              移除
-            </button>
-          </div>
-          {isBillboard && (
-            <p className="active-upload-banner__note">
-              当前家具不含 Fabric、Wood 或 Body 可替换材质，已在原位展示 1.2m
-              双面图片板作为视觉参考；切换为带布艺或木质材质的家具将自动贴合模型表面。
-            </p>
-          )}
-        </div>
-      )}
-
-      <div className="furniture-list">
-        {items.map((item) => {
-          const isSelected = !customGlb && current.id === item.id
-          return (
-            <button
-              key={item.id}
-              type="button"
-              className={`furniture-card ${isSelected ? 'is-selected' : ''}`}
-              aria-pressed={isSelected}
-              onClick={() => {
-                if (customGlb) setFurnitureCustomGlb(anchor.id, null)
-                setFurnitureChoice(anchor.id, item.id)
-                selectFurniture(anchor.id)
-              }}
-            >
-              <span className="furniture-card__duo" aria-hidden="true">
-                <span
-                  className="furniture-card__duo-a"
-                  style={{ backgroundColor: item.swatchColor }}
-                />
-                <span
-                  className="furniture-card__duo-b"
-                  style={{ backgroundColor: item.secondaryColor }}
-                />
-              </span>
-
-              <span className="furniture-card__content">
-                <span className="furniture-card__top">
-                  <span className="furniture-card__name">{item.name}</span>
-                  <span className="furniture-card__dims">{item.dimensions}</span>
-                </span>
-                <span className="furniture-card__sub">{item.subtitle}</span>
-                <span className="tag-row">
-                  {item.replaceableMaterials.length > 0 ? (
-                    item.replaceableMaterials.map((matName) => (
-                      <span key={matName} className="meta-tag">
-                        可贴图：{matName}
-                      </span>
-                    ))
-                  ) : (
-                    <span className="meta-tag meta-tag--warn">
-                      无布木材质，贴图将展示图片板
-                    </span>
-                  )}
-                </span>
-              </span>
-            </button>
-          )
-        })}
-      </div>
-
-      {/* 高级精确摆位与 Blender GLB 导入折叠区，保持主界面清爽 */}
+      {/* 5. 进阶坐标微调与自定义 GLB 折叠区 */}
       <details className="pro-disclosure">
         <summary className="pro-disclosure__summary">
-          <span>精确坐标 / 隐藏家具 / 导入 .glb 高模</span>
-          <span className="pro-disclosure__meta">{deg}° · {Math.round(transform.scale * 100)}%</span>
+          <span>精确坐标 / 旋转角度 / 导入 .glb</span>
+          <span className="pro-disclosure__meta">{deg}°</span>
         </summary>
-
         <div className="pro-disclosure__body">
-          <div className="gizmo-bar" role="group" aria-label="3D 精确控制柄">
+          <div className="gizmo-bar">
             <button
               type="button"
               className={`gizmo-btn ${transformMode === 'translate' ? 'is-active' : ''}`}
               disabled={transform.hidden}
-              onClick={() =>
-                setTransformMode(transformMode === 'translate' ? 'off' : 'translate')
-              }
+              onClick={() => setTransformMode(transformMode === 'translate' ? 'off' : 'translate')}
             >
               <MoveIcon />
               <span>三轴移动</span>
@@ -653,9 +951,7 @@ function FurnitureTabPanel({
               type="button"
               className={`gizmo-btn ${transformMode === 'rotate' ? 'is-active' : ''}`}
               disabled={transform.hidden}
-              onClick={() =>
-                setTransformMode(transformMode === 'rotate' ? 'off' : 'rotate')
-              }
+              onClick={() => setTransformMode(transformMode === 'rotate' ? 'off' : 'rotate')}
             >
               <RotateIcon />
               <span>旋转环</span>
@@ -704,28 +1000,7 @@ function FurnitureTabPanel({
             </label>
           </div>
 
-          <div className="angle-btns">
-            {[-90, -15, 15, 90].map((step) => (
-              <button
-                key={step}
-                type="button"
-                className="btn btn--subtle"
-                disabled={transform.hidden}
-                onClick={() => rotateByDegrees(step)}
-              >
-                {step > 0 ? `+${step}°` : `${step}°`}
-              </button>
-            ))}
-          </div>
-
           <div className="inline-actions">
-            <button
-              type="button"
-              className="btn btn--subtle"
-              onClick={() => setFurnitureTransform(anchor.id, { hidden: !transform.hidden })}
-            >
-              {transform.hidden ? '恢复显示' : '暂时隐藏家具'}
-            </button>
             <button
               type="button"
               className="btn btn--subtle"
@@ -734,53 +1009,28 @@ function FurnitureTabPanel({
             >
               复位位置与角度
             </button>
-          </div>
-
-          <div className="glb-card">
-            <div className="glb-card__top">
-              <span className="inline-icon-label glb-card__title">
-                <CubeIcon />
-                <span>Blender 高模 .glb 替换</span>
-              </span>
-              <div className="inline-actions">
-                <input
-                  ref={glbInputRef}
-                  type="file"
-                  accept=".glb"
-                  className="sr-only"
-                  onChange={handleGlbFileChange}
-                  aria-label="导入家具 GLB 模型"
-                />
-                <button
-                  type="button"
-                  className="btn btn--subtle"
-                  onClick={() => glbInputRef.current?.click()}
-                >
-                  导入 .glb
-                </button>
-                {customGlb && (
-                  <button
-                    type="button"
-                    className="btn btn--subtle"
-                    onClick={() => setFurnitureCustomGlb(anchor.id, null)}
-                  >
-                    恢复内置
-                  </button>
-                )}
-              </div>
-            </div>
+            <input
+              ref={glbInputRef}
+              type="file"
+              accept=".glb"
+              className="sr-only"
+              onChange={handleGlbFileChange}
+            />
+            <button
+              type="button"
+              className="btn btn--subtle"
+              onClick={() => glbInputRef.current?.click()}
+            >
+              导入 .glb
+            </button>
             {customGlb && (
-              <div className="glb-card__meta">
-                <div>{customGlb.name}（{formatFileSize(customGlb.sizeBytes)}）</div>
-                {modelReport && (
-                  <div>
-                    可贴图材质：
-                    {modelReport.replaceableMaterials.length > 0
-                      ? modelReport.replaceableMaterials.join('、')
-                      : '未命中 Fabric/Wood/Body'}
-                  </div>
-                )}
-              </div>
+              <button
+                type="button"
+                className="btn btn--subtle"
+                onClick={() => setFurnitureCustomGlb(anchor.id, null)}
+              >
+                恢复内置
+              </button>
             )}
           </div>
         </div>
@@ -792,11 +1042,14 @@ function FurnitureTabPanel({
 function LightingTabPanel() {
   const lightingPreset = useDecorStore((s) => s.lightingPreset)
   const customLighting = useDecorStore((s) => s.customLighting)
+  const cameraLens = useDecorStore((s) => s.cameraLens)
   const renderQuality = useDecorStore((s) => s.renderQuality)
   const showRoomLabels = useDecorStore((s) => s.showRoomLabels)
 
   const applyLightingPreset = useDecorStore((s) => s.applyLightingPreset)
   const setCustomLighting = useDecorStore((s) => s.setCustomLighting)
+  const setCameraLens = useDecorStore((s) => s.setCameraLens)
+  const triggerCameraPreset = useDecorStore((s) => s.triggerCameraPreset)
   const toggleRenderQuality = useDecorStore((s) => s.toggleRenderQuality)
   const toggleRoomLabels = useDecorStore((s) => s.toggleRoomLabels)
 
@@ -805,8 +1058,8 @@ function LightingTabPanel() {
   return (
     <div className="dock__section">
       <div className="section-head">
-        <h2 className="section-head__title">光影氛围场景</h2>
-        <span className="section-head__meta">实时物理光照</span>
+        <h2 className="section-head__title">光影氛围</h2>
+        <span className="section-head__meta">一键切换</span>
       </div>
 
       <div className="lighting-grid">
@@ -820,11 +1073,7 @@ function LightingTabPanel() {
               aria-pressed={active}
               onClick={() => applyLightingPreset(card.id)}
             >
-              <span
-                className="lighting-card__dot"
-                style={{ backgroundColor: card.swatch }}
-                aria-hidden="true"
-              />
+              <span className="lighting-card__dot" style={{ backgroundColor: card.swatch }} />
               <span className="lighting-card__text">
                 <span className="lighting-card__title">{card.title}</span>
                 <span className="lighting-card__desc">{card.desc}</span>
@@ -835,7 +1084,7 @@ function LightingTabPanel() {
       </div>
 
       <div className="section-head">
-        <h2 className="section-head__title">全屋吊灯与顶灯样式</h2>
+        <h2 className="section-head__title">全屋吊灯样式</h2>
         <span className="section-head__meta">客厅 · 餐厅 · 主卧</span>
       </div>
 
@@ -859,7 +1108,7 @@ function LightingTabPanel() {
 
       <div className="repeat-panel">
         <div className="repeat-panel__head">
-          <span>色温与亮度微调</span>
+          <span>色温与亮度</span>
           <span className="kelvin-pill">
             <span className="kelvin-pill__dot" style={{ backgroundColor: kelvinHex }} />
             <span>{formatKelvinLabel(customLighting.kelvin)}</span>
@@ -868,7 +1117,7 @@ function LightingTabPanel() {
 
         <label className="repeat-field">
           <span className="repeat-field__label">
-            <span>室内灯光色温</span>
+            <span>色温</span>
             <span>{customLighting.kelvin}K</span>
           </span>
           <input
@@ -884,7 +1133,7 @@ function LightingTabPanel() {
 
         <label className="repeat-field">
           <span className="repeat-field__label">
-            <span>室内灯光亮度</span>
+            <span>室内灯光</span>
             <span>{Math.round(customLighting.interiorBrightness * 100)}%</span>
           </span>
           <input
@@ -894,15 +1143,13 @@ function LightingTabPanel() {
             step={0.05}
             value={customLighting.interiorBrightness}
             className="repeat-field__range"
-            onChange={(e) =>
-              setCustomLighting({ interiorBrightness: Number(e.target.value) })
-            }
+            onChange={(e) => setCustomLighting({ interiorBrightness: Number(e.target.value) })}
           />
         </label>
 
         <label className="repeat-field">
           <span className="repeat-field__label">
-            <span>窗外自然日光（0% 即夜景）</span>
+            <span>窗外日光（0% 即夜景）</span>
             <span>{Math.round(customLighting.sunBrightness * 100)}%</span>
           </span>
           <input
@@ -917,167 +1164,81 @@ function LightingTabPanel() {
         </label>
       </div>
 
-      <div className="switch-list" role="group" aria-label="灯光分路与渲染开关">
+      <div className="switch-list">
         <button
           type="button"
           className={`switch-row ${customLighting.coveLedOn ? 'is-on' : ''}`}
-          aria-pressed={customLighting.coveLedOn}
           onClick={() => setCustomLighting({ coveLedOn: !customLighting.coveLedOn })}
         >
-          <span>吊顶与背景墙隐藏灯带</span>
-          <span className="switch-track" aria-hidden="true">
-            <span className="switch-thumb" />
-          </span>
+          <span>隐藏灯带</span>
+          <span className="switch-track"><span className="switch-thumb" /></span>
         </button>
-
         <button
           type="button"
           className={`switch-row ${customLighting.mainLightsOn ? 'is-on' : ''}`}
-          aria-pressed={customLighting.mainLightsOn}
           onClick={() => setCustomLighting({ mainLightsOn: !customLighting.mainLightsOn })}
         >
-          <span>客厅 / 餐厅 / 主卧顶灯</span>
-          <span className="switch-track" aria-hidden="true">
-            <span className="switch-thumb" />
-          </span>
+          <span>客餐厅 / 主卧主灯</span>
+          <span className="switch-track"><span className="switch-thumb" /></span>
         </button>
-
-        <button
-          type="button"
-          className={`switch-row ${customLighting.accentLampsOn ? 'is-on' : ''}`}
-          aria-pressed={customLighting.accentLampsOn}
-          onClick={() => setCustomLighting({ accentLampsOn: !customLighting.accentLampsOn })}
-        >
-          <span>落地阅读灯与床头氛围台灯</span>
-          <span className="switch-track" aria-hidden="true">
-            <span className="switch-thumb" />
-          </span>
-        </button>
-
-        <button
-          type="button"
-          className={`switch-row ${renderQuality === 'high' ? 'is-on' : ''}`}
-          aria-pressed={renderQuality === 'high'}
-          onClick={toggleRenderQuality}
-        >
-          <span>写实光追质感（N8AO + 辉光）</span>
-          <span className="switch-track" aria-hidden="true">
-            <span className="switch-thumb" />
-          </span>
-        </button>
-
         <button
           type="button"
           className={`switch-row ${showRoomLabels ? 'is-on' : ''}`}
-          aria-pressed={showRoomLabels}
           onClick={toggleRoomLabels}
         >
-          <span>显示全屋房间名称与面积</span>
-          <span className="switch-track" aria-hidden="true">
-            <span className="switch-thumb" />
-          </span>
+          <span>显示房间名称与面积</span>
+          <span className="switch-track"><span className="switch-thumb" /></span>
         </button>
+        <button
+          type="button"
+          className={`switch-row ${renderQuality === 'high' ? 'is-on' : ''}`}
+          onClick={toggleRenderQuality}
+        >
+          <span>写实高精画质（N8AO + 辉光）</span>
+          <span className="switch-track"><span className="switch-thumb" /></span>
+        </button>
+      </div>
+
+      <div className="repeat-panel">
+        <div className="repeat-panel__head">
+          <span>镜头焦段与附加视角</span>
+        </div>
+        <div className="dock__selector-row">
+          {LENS_OPTIONS.map((l) => (
+            <button
+              key={l.id}
+              type="button"
+              className={`selector-chip ${cameraLens === l.id ? 'is-active' : ''}`}
+              onClick={() => setCameraLens(l.id)}
+            >
+              {l.label}
+            </button>
+          ))}
+          <button
+            type="button"
+            className="selector-chip"
+            onClick={() => triggerCameraPreset('southView')}
+          >
+            南向大横厅
+          </button>
+          <button
+            type="button"
+            className="selector-chip"
+            onClick={() => triggerCameraPreset('overview')}
+          >
+            全屋鸟瞰
+          </button>
+        </div>
       </div>
     </div>
   )
 }
 
-function UploadTabPanel() {
-  const roomCustomGlb = useDecorStore((s) => s.roomCustomGlb)
-  const roomGlbReport = useDecorStore((s) => s.roomGlbReport)
-  const setRoomCustomGlb = useDecorStore((s) => s.setRoomCustomGlb)
-  const showToast = useDecorStore((s) => s.showToast)
-  const roomGlbInputRef = useRef<HTMLInputElement>(null)
-
-  const handleRoomGlbChange = (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    e.target.value = ''
-    if (!file) return
-    if (!/\.glb$/i.test(file.name)) {
-      showToast('请选择 Blender 导出的 .glb 整屋模型', 'error')
-      return
-    }
-    if (file.size > MAX_GLB_BYTES) {
-      showToast('整屋模型超过 60MB，建议导出时勾选 Draco 压缩', 'error')
-      return
-    }
-    const url = URL.createObjectURL(file)
-    setRoomCustomGlb({ url, name: file.name, sizeBytes: file.size })
-    showToast(`已载入自定义整屋模型「${file.name}」`, 'success')
-  }
-
-  return (
-    <div className="dock__section">
-      <Uploader />
-
-      <details className="pro-disclosure">
-        <summary className="pro-disclosure__summary">
-          <span>Blender 整屋 room.glb 拖入验收</span>
-          <span className="pro-disclosure__meta">高级</span>
-        </summary>
-        <div className="pro-disclosure__body">
-          <div className="glb-card">
-            <div className="glb-card__top">
-              <span className="inline-icon-label glb-card__title">
-                <CubeIcon />
-                <span>导入自定义整屋 .glb</span>
-              </span>
-              <div className="inline-actions">
-                <input
-                  ref={roomGlbInputRef}
-                  type="file"
-                  accept=".glb"
-                  className="sr-only"
-                  onChange={handleRoomGlbChange}
-                  aria-label="导入整屋 GLB 模型"
-                />
-                <button
-                  type="button"
-                  className="btn btn--subtle"
-                  onClick={() => roomGlbInputRef.current?.click()}
-                >
-                  选择 .glb
-                </button>
-                {roomCustomGlb && (
-                  <button
-                    type="button"
-                    className="btn btn--subtle"
-                    onClick={() => setRoomCustomGlb(null)}
-                  >
-                    恢复默认
-                  </button>
-                )}
-              </div>
-            </div>
-            {roomCustomGlb ? (
-              <div className="glb-card__meta">
-                <div>{roomCustomGlb.name}（{formatFileSize(roomCustomGlb.sizeBytes)}）</div>
-                {roomGlbReport && (
-                  <div>
-                    {roomGlbReport.valid
-                      ? `已绑定表面：${roomGlbReport.matchedSurfaces.map((s) => SURFACE_LABELS[s]).join('、')}`
-                      : '网格名未命中 Wall/Floor，已回退默认精装户型'}
-                  </div>
-                )}
-              </div>
-            ) : (
-              <div className="glb-card__meta">
-                支持从 Blender 导出包含 Wall / Floor / BedroomFloor / WetFloor / Ceiling 命名的整屋 .glb 直接预览。
-              </div>
-            )}
-          </div>
-        </div>
-      </details>
-    </div>
-  )
-}
-
-const DOCK_TABS: Array<{ id: DockTab; label: string; icon: typeof SwatchIcon }> = [
-  { id: 'schemes', label: '方案', icon: BookmarkIcon },
+const DOCK_TABS: Array<{ id: Exclude<DockTab, 'upload'>; label: string; icon: typeof SwatchIcon }> = [
   { id: 'materials', label: '材料', icon: SwatchIcon },
   { id: 'furniture', label: '家具', icon: SofaIcon },
   { id: 'lighting', label: '灯光', icon: LampIcon },
-  { id: 'upload', label: '上传', icon: UploadIcon },
+  { id: 'schemes', label: '方案', icon: BookmarkIcon },
 ]
 
 export function Dock({ open, onClose }: { open: boolean; onClose?: () => void }) {
@@ -1085,8 +1246,11 @@ export function Dock({ open, onClose }: { open: boolean; onClose?: () => void })
   const activeTab = useDecorStore((s) => s.activeTab)
   const setActiveTab = useDecorStore((s) => s.setActiveTab)
   const [activeSurface, setActiveSurface] = useState<SurfaceId>('floor')
-  const [activeAnchorId, setActiveAnchorId] = useState<string>('sofa')
+  const [activeAnchorId, setActiveAnchorId] = useState<string>('cabinet')
   const bodyRef = useRef<HTMLDivElement>(null)
+
+  const normalizedTab: Exclude<DockTab, 'upload'> =
+    activeTab === 'upload' ? 'materials' : activeTab
 
   useEffect(() => {
     if (selected?.kind === 'surface') {
@@ -1100,15 +1264,14 @@ export function Dock({ open, onClose }: { open: boolean; onClose?: () => void })
     if (bodyRef.current) {
       bodyRef.current.scrollTo({ top: 0, behavior: 'smooth' })
     }
-  }, [activeTab])
+  }, [normalizedTab])
 
   return (
     <aside
       id="studio-dock"
       className={`dock ${open ? '' : 'is-collapsed'}`}
-      aria-label="装修方案、材料、家具与灯光定制面板"
+      aria-label="装修定制面板"
     >
-      {/* 移动端底部抽屉顶把手与关闭键 */}
       <div className="dock__mobile-bar">
         <span className="dock__mobile-pill" aria-hidden="true" />
         <button
@@ -1122,10 +1285,10 @@ export function Dock({ open, onClose }: { open: boolean; onClose?: () => void })
         </button>
       </div>
 
-      <div className="dock__tabs dock__tabs--5" role="tablist" aria-label="装修定制分类">
+      <div className="dock__tabs dock__tabs--4" role="tablist" aria-label="装修分类">
         {DOCK_TABS.map((tab) => {
           const Icon = tab.icon
-          const active = activeTab === tab.id
+          const active = normalizedTab === tab.id
           return (
             <button
               key={tab.id}
@@ -1143,22 +1306,21 @@ export function Dock({ open, onClose }: { open: boolean; onClose?: () => void })
       </div>
 
       <div ref={bodyRef} className="dock__body">
-        {activeTab !== 'schemes' && <SpecCard />}
-        {activeTab === 'schemes' && <SchemesPanel />}
-        {activeTab === 'materials' && (
+        {normalizedTab === 'materials' && (
           <MaterialsTabPanel
             surface={activeSurface}
             onChangeSurface={setActiveSurface}
+            forceOpenUpload={activeTab === 'upload'}
           />
         )}
-        {activeTab === 'furniture' && (
+        {normalizedTab === 'furniture' && (
           <FurnitureTabPanel
             anchorId={activeAnchorId}
             onChangeAnchor={setActiveAnchorId}
           />
         )}
-        {activeTab === 'lighting' && <LightingTabPanel />}
-        {activeTab === 'upload' && <UploadTabPanel />}
+        {normalizedTab === 'lighting' && <LightingTabPanel />}
+        {normalizedTab === 'schemes' && <SchemesPanel />}
       </div>
     </aside>
   )

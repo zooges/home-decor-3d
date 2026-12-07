@@ -7,6 +7,45 @@ import { getProceduralTextureSet } from './proceduralTextures'
 import { resolvePublicUrl } from './useOptionalGltf'
 
 const textureLoader = new THREE.TextureLoader()
+const cachedSurfaceTextures = new Map<string, THREE.Texture>()
+
+function loadCachedSurfaceTexture(
+  url: string,
+  onReady: (tex: THREE.Texture) => void,
+  onError?: () => void
+): () => void {
+  const isBlob = url.startsWith('blob:')
+  if (!isBlob && cachedSurfaceTextures.has(url)) {
+    onReady(cachedSurfaceTextures.get(url)!)
+    return () => {}
+  }
+  let cancelled = false
+  let ownedBlobTex: THREE.Texture | null = null
+  textureLoader.load(
+    url,
+    (tex) => {
+      if (cancelled) {
+        if (isBlob) tex.dispose()
+        else cachedSurfaceTextures.set(url, tex)
+        return
+      }
+      if (isBlob) {
+        ownedBlobTex = tex
+      } else {
+        cachedSurfaceTextures.set(url, tex)
+      }
+      onReady(tex)
+    },
+    undefined,
+    () => {
+      if (!cancelled) onError?.()
+    }
+  )
+  return () => {
+    cancelled = true
+    ownedBlobTex?.dispose()
+  }
+}
 
 function configureTexture(
   texture: THREE.Texture,
@@ -34,105 +73,85 @@ export function useSurfaceMaterial(surface: SurfaceId, isSelected: boolean): THR
   const asset = useMemo(() => getMaterialOrFallback(materialId, surface), [materialId, surface])
   const isFloorGroup = getSurfaceMaterialGroup(surface) === 'floor'
 
-  const [loadedMap, setLoadedMap] = useState<THREE.Texture | null>(null)
-  const [loadedNormal, setLoadedNormal] = useState<THREE.Texture | null>(null)
-  const [loadedRoughness, setLoadedRoughness] = useState<THREE.Texture | null>(null)
-
   const externalUrl = upload?.objectUrl ?? (asset.mapUrl ? resolvePublicUrl(asset.mapUrl) : undefined)
   const externalNormalUrl = !upload && asset.normalUrl ? resolvePublicUrl(asset.normalUrl) : undefined
   const externalRoughnessUrl =
     !upload && asset.roughnessUrl ? resolvePublicUrl(asset.roughnessUrl) : undefined
 
+  const [mapState, setMapState] = useState<{ url?: string; tex: THREE.Texture | null }>(() => ({
+    url: externalUrl,
+    tex: externalUrl && cachedSurfaceTextures.has(externalUrl) ? cachedSurfaceTextures.get(externalUrl)! : null,
+  }))
+  const [normalState, setNormalState] = useState<{ url?: string; tex: THREE.Texture | null }>(() => ({
+    url: externalNormalUrl,
+    tex:
+      externalNormalUrl && cachedSurfaceTextures.has(externalNormalUrl)
+        ? cachedSurfaceTextures.get(externalNormalUrl)!
+        : null,
+  }))
+  const [roughState, setRoughState] = useState<{ url?: string; tex: THREE.Texture | null }>(() => ({
+    url: externalRoughnessUrl,
+    tex:
+      externalRoughnessUrl && cachedSurfaceTextures.has(externalRoughnessUrl)
+        ? cachedSurfaceTextures.get(externalRoughnessUrl)!
+        : null,
+  }))
+
   useEffect(() => {
     if (!externalUrl) {
-      setLoadedMap(null)
+      setMapState({ url: undefined, tex: null })
       return
     }
-    let cancelled = false
-    let ownedTexture: THREE.Texture | null = null
-
-    textureLoader.load(
-      externalUrl,
-      (tex) => {
-        if (cancelled) {
-          tex.dispose()
-          return
-        }
-        ownedTexture = tex
-        setLoadedMap(tex)
-      },
-      undefined,
-      (err) => {
-        if (!cancelled) {
-          console.warn(`[home-decor-3d] 表面贴图加载失败 (${surface}):`, err)
-          setLoadedMap(null)
-        }
-      }
-    )
-
-    return () => {
-      cancelled = true
-      if (ownedTexture) {
-        ownedTexture.dispose()
-      }
+    if (cachedSurfaceTextures.has(externalUrl)) {
+      setMapState({ url: externalUrl, tex: cachedSurfaceTextures.get(externalUrl)! })
+      return
     }
-  }, [externalUrl, surface])
+    // 切换新贴图时立刻清空旧贴图引用，让目标底色第一时间生效（避免旧贴图卡住导致“切换无反应”错觉）
+    setMapState({ url: externalUrl, tex: null })
+    return loadCachedSurfaceTexture(
+      externalUrl,
+      (tex) => setMapState({ url: externalUrl, tex }),
+      () => setMapState({ url: externalUrl, tex: null })
+    )
+  }, [externalUrl])
 
   useEffect(() => {
     if (!externalNormalUrl) {
-      setLoadedNormal(null)
+      setNormalState({ url: undefined, tex: null })
       return
     }
-    let cancelled = false
-    let owned: THREE.Texture | null = null
-    textureLoader.load(
-      externalNormalUrl,
-      (tex) => {
-        if (cancelled) {
-          tex.dispose()
-          return
-        }
-        owned = tex
-        setLoadedNormal(tex)
-      },
-      undefined,
-      () => {
-        if (!cancelled) setLoadedNormal(null)
-      }
-    )
-    return () => {
-      cancelled = true
-      owned?.dispose()
+    if (cachedSurfaceTextures.has(externalNormalUrl)) {
+      setNormalState({ url: externalNormalUrl, tex: cachedSurfaceTextures.get(externalNormalUrl)! })
+      return
     }
+    setNormalState({ url: externalNormalUrl, tex: null })
+    return loadCachedSurfaceTexture(
+      externalNormalUrl,
+      (tex) => setNormalState({ url: externalNormalUrl, tex }),
+      () => setNormalState({ url: externalNormalUrl, tex: null })
+    )
   }, [externalNormalUrl])
 
   useEffect(() => {
     if (!externalRoughnessUrl) {
-      setLoadedRoughness(null)
+      setRoughState({ url: undefined, tex: null })
       return
     }
-    let cancelled = false
-    let owned: THREE.Texture | null = null
-    textureLoader.load(
-      externalRoughnessUrl,
-      (tex) => {
-        if (cancelled) {
-          tex.dispose()
-          return
-        }
-        owned = tex
-        setLoadedRoughness(tex)
-      },
-      undefined,
-      () => {
-        if (!cancelled) setLoadedRoughness(null)
-      }
-    )
-    return () => {
-      cancelled = true
-      owned?.dispose()
+    if (cachedSurfaceTextures.has(externalRoughnessUrl)) {
+      setRoughState({ url: externalRoughnessUrl, tex: cachedSurfaceTextures.get(externalRoughnessUrl)! })
+      return
     }
+    setRoughState({ url: externalRoughnessUrl, tex: null })
+    return loadCachedSurfaceTexture(
+      externalRoughnessUrl,
+      (tex) => setRoughState({ url: externalRoughnessUrl, tex }),
+      () => setRoughState({ url: externalRoughnessUrl, tex: null })
+    )
   }, [externalRoughnessUrl])
+
+  const loadedMap = mapState.url === externalUrl ? mapState.tex : null
+  const loadedNormal = normalState.url === externalNormalUrl ? normalState.tex : null
+  const loadedRoughness = roughState.url === externalRoughnessUrl ? roughState.tex : null
 
   const material = useMemo(() => {
     const mat = new THREE.MeshPhysicalMaterial({
@@ -247,6 +266,17 @@ export function useSurfaceMaterial(surface: SurfaceId, isSelected: boolean): THR
       material.metalness = surface === 'ceiling' ? 0 : asset.metalness
       material.clearcoat = 0
       material.specularIntensity = surface === 'ceiling' ? 0.04 : isFloorGroup ? 0.45 : 0.12
+    } else if (asset.mapUrl && !loadedMap) {
+      // 1K PBR 贴图首次下载的 100~300ms 期间，立即切到目标色号与光泽，确保点击即刻有视觉响应！
+      material.map = null
+      material.bumpMap = null
+      material.normalMap = null
+      material.roughnessMap = null
+      material.color.set(asset.color)
+      material.roughness = isFloorGroup ? 0.56 : asset.roughness
+      material.metalness = asset.metalness
+      material.clearcoat = isFloorGroup ? 0.16 : 0
+      material.clearcoatRoughness = 0.36
     } else {
       const procedural = getProceduralTextureSet(asset)
       clonedColor = procedural.map.clone()

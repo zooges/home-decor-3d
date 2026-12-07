@@ -106,7 +106,7 @@ function DecorSwatchRow({
   )
 }
 
-function DecorEditorControls({ decorId }: { decorId: BuiltInDecorId }) {
+export function DecorEditorControls({ decorId }: { decorId: BuiltInDecorId }) {
   const spec = BUILTIN_DECOR_SPECS[decorId]
   const decorFinish = useDecorStore((s) => s.decorFinish)
   const decorFinishOverrides = useDecorStore((s) => s.decorFinishOverrides)
