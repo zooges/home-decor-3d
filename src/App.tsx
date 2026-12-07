@@ -5,6 +5,7 @@ import { Dock } from './ui/Dock'
 import { FurnitureQuickBar } from './ui/FurnitureQuickBar'
 import { HintBar } from './ui/HintBar'
 import { FloatingSpecPill } from './ui/SpecCard'
+import { RenderGalleryModal } from './ui/RenderGalleryModal'
 import { Toast } from './ui/Toast'
 import { TopBar } from './ui/TopBar'
 import { VrHud } from './ui/VrHud'
@@ -16,6 +17,8 @@ function getInitialDockOpen(): boolean {
 
 export function App() {
   const [dockOpen, setDockOpen] = useState(getInitialDockOpen)
+  const [galleryOpen, setGalleryOpen] = useState(false)
+  const [galleryRenderId, setGalleryRenderId] = useState<string | undefined>(undefined)
   const selected = useDecorStore((s) => s.selected)
   const viewMode = useDecorStore((s) => s.viewMode)
   const transformMode = useDecorStore((s) => s.transformMode)
@@ -95,6 +98,11 @@ export function App() {
     setDockOpen(true)
   }
 
+  const handleOpenRenders = (renderId?: string) => {
+    setGalleryRenderId(renderId)
+    setGalleryOpen(true)
+  }
+
   return (
     <main className="app-shell">
       <RoomScene />
@@ -102,10 +110,20 @@ export function App() {
         dockOpen={dockOpen}
         onToggleDock={() => setDockOpen((v) => !v)}
         onOpenSchemes={handleOpenSchemes}
+        onOpenRenders={() => handleOpenRenders()}
       />
-      <Dock open={dockOpen} onClose={() => setDockOpen(false)} />
+      <Dock
+        open={dockOpen}
+        onClose={() => setDockOpen(false)}
+        onOpenRenders={handleOpenRenders}
+      />
       <FurnitureQuickBar dockOpen={dockOpen} onOpenDock={() => setDockOpen(true)} />
       <FloatingSpecPill dockOpen={dockOpen} onOpenDock={() => setDockOpen(true)} />
+      <RenderGalleryModal
+        open={galleryOpen}
+        initialRenderId={galleryRenderId}
+        onClose={() => setGalleryOpen(false)}
+      />
       <VrHud />
       <HintBar />
       <Toast />

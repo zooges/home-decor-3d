@@ -75,7 +75,7 @@ export const FURNITURE: FurnitureAsset[] = [
   {
     id: 'table-oak-oval',
     name: '雕塑爵士白大理石圆茶几',
-    subtitle: '88cm 实扫天然大理石台面配拉丝钢缎带腿、釉面花瓶与多肉摆件',
+    subtitle: '88cm 天然大理石台面，同步晨读陈设：灰釉陶瓶橄榄枝、铁斑青瓷杯碟与布面书册',
     category: 'table',
     modelUrl: '/models/table-oak-oval.glb',
     swatchColor: '#e7e2da',
@@ -111,7 +111,7 @@ export const FURNITURE: FurnitureAsset[] = [
   {
     id: 'table-dining-oak',
     name: '实木餐桌 + 实扫拉扣真皮四椅组',
-    subtitle: '1.50m 白橡木四人餐桌配四把半推进式拉扣真皮餐椅（总占地 150×128cm，沙发后动线宽裕）',
+    subtitle: '1.50m 白橡木四人餐桌配四椅，同步晨间摆设：亚麻桌旗、玻璃水壶、粗陶橘盘与双人餐具',
     category: 'table',
     modelUrl: '/models/table-dining-oak.glb',
     swatchColor: '#c49d73',

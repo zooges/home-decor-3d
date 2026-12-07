@@ -1,4 +1,5 @@
 import { BUILTIN_SCHEMES } from '../catalog/presets'
+import { STUDIO_RENDERS } from '../catalog/renders'
 import { useDecorStore } from '../store/useDecorStore'
 import type { CameraPresetId } from '../types/decor'
 import { copyTextToClipboard } from '../utils/shareState'
@@ -7,6 +8,7 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   CubeIcon,
+  ImageFrameIcon,
   PanelIcon,
   ShareIcon,
   VrEyeIcon,
@@ -25,10 +27,12 @@ export function TopBar({
   dockOpen,
   onToggleDock,
   onOpenSchemes,
+  onOpenRenders,
 }: {
   dockOpen: boolean
   onToggleDock: () => void
   onOpenSchemes: () => void
+  onOpenRenders: () => void
 }) {
   const viewMode = useDecorStore((s) => s.viewMode)
   const setViewMode = useDecorStore((s) => s.setViewMode)
@@ -157,6 +161,18 @@ export function TopBar({
       </div>
 
       <div className="top-bar__group top-bar__group--actions">
+        <button
+          type="button"
+          className="btn btn--renders"
+          onClick={onOpenRenders}
+          title="查看最新 Cycles 实景渲染效果图（5 张）"
+          aria-label="查看实景渲染效果图"
+        >
+          <ImageFrameIcon />
+          <span className="hide-xs">效果图</span>
+          <span className="btn__count-badge">{STUDIO_RENDERS.length}</span>
+        </button>
+
         <button
           type="button"
           className="btn btn--primary"

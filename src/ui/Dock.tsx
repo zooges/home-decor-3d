@@ -1241,7 +1241,15 @@ const DOCK_TABS: Array<{ id: Exclude<DockTab, 'upload'>; label: string; icon: ty
   { id: 'schemes', label: '方案', icon: BookmarkIcon },
 ]
 
-export function Dock({ open, onClose }: { open: boolean; onClose?: () => void }) {
+export function Dock({
+  open,
+  onClose,
+  onOpenRenders,
+}: {
+  open: boolean
+  onClose?: () => void
+  onOpenRenders: (renderId?: string) => void
+}) {
   const selected = useDecorStore((s) => s.selected)
   const activeTab = useDecorStore((s) => s.activeTab)
   const setActiveTab = useDecorStore((s) => s.setActiveTab)
@@ -1320,7 +1328,7 @@ export function Dock({ open, onClose }: { open: boolean; onClose?: () => void })
           />
         )}
         {normalizedTab === 'lighting' && <LightingTabPanel />}
-        {normalizedTab === 'schemes' && <SchemesPanel />}
+        {normalizedTab === 'schemes' && <SchemesPanel onOpenRenders={onOpenRenders} />}
       </div>
     </aside>
   )

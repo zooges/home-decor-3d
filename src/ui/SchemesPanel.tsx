@@ -1,11 +1,14 @@
 import { type FormEvent, useState } from 'react'
 import { APARTMENT_AREA_SUMMARY, APARTMENT_DIMENSIONS } from '../catalog/floorPlan'
 import { BUILTIN_SCHEMES } from '../catalog/presets'
+import { STUDIO_RENDERS } from '../catalog/renders'
+import { resolvePublicUrl } from '../scene/useOptionalGltf'
 import { useDecorStore } from '../store/useDecorStore'
 import { copyTextToClipboard } from '../utils/shareState'
 import {
   BookmarkIcon,
   CheckIcon,
+  ImageFrameIcon,
   ResetIcon,
   ShareIcon,
   TrashIcon,
@@ -20,7 +23,11 @@ function formatTime(ts: number): string {
   return `${mm}-${dd} ${hh}:${min}`
 }
 
-export function SchemesPanel() {
+export function SchemesPanel({
+  onOpenRenders,
+}: {
+  onOpenRenders: (renderId?: string) => void
+}) {
   const savedSchemes = useDecorStore((s) => s.savedSchemes)
   const activeSchemeId = useDecorStore((s) => s.activeSchemeId)
   const applyScheme = useDecorStore((s) => s.applyScheme)
@@ -56,6 +63,42 @@ export function SchemesPanel() {
 
   return (
     <div className="dock__section">
+      {/* 最新 Cycles 实景渲染效果图入口 */}
+      <div className="render-showcase">
+        <div className="section-head">
+          <h2 className="section-head__title">最新实景渲染效果图</h2>
+          <button
+            type="button"
+            className="render-showcase__all-btn"
+            onClick={() => onOpenRenders()}
+          >
+            <ImageFrameIcon />
+            <span>全屏查看 {STUDIO_RENDERS.length} 张</span>
+          </button>
+        </div>
+        <div className="render-showcase__grid">
+          {STUDIO_RENDERS.slice(0, 4).map((item, idx) => (
+            <button
+              key={item.id}
+              type="button"
+              className={`render-showcase__card ${idx === 0 ? 'render-showcase__card--hero' : ''}`}
+              onClick={() => onOpenRenders(item.id)}
+              title={`查看大图：${item.title}`}
+            >
+              <img
+                src={resolvePublicUrl(item.thumbUrl)}
+                alt={item.title}
+                className="render-showcase__img"
+              />
+              <span className="render-showcase__overlay">
+                <span className="render-showcase__tag">{item.seriesLabel}</span>
+                <span className="render-showcase__name">{item.title}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+      </div>
+
       {/* 内置 4 套一键效果与毛坯对比（置顶，点击即刻切换） */}
       <div className="section-head">
         <h2 className="section-head__title">一键切换示范方案</h2>
