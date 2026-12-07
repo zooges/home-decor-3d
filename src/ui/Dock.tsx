@@ -6,6 +6,8 @@ import {
   CATEGORY_LABELS,
   getFurnitureByCategory,
   getFurnitureOrFallback,
+  getTvSizeSpec,
+  TV_SIZE_OPTIONS,
 } from '../catalog/furniture'
 import {
   getMaterialOrFallback,
@@ -362,9 +364,11 @@ function FurnitureTabPanel({
   const modelReport = useDecorStore((s) => s.furnitureModelReport[anchor.id])
   const transformMode = useDecorStore((s) => s.transformMode)
   const snapToGrid = useDecorStore((s) => s.snapToGrid)
+  const tvSizeInches = useDecorStore((s) => s.tvSizeInches)
 
   const selectFurniture = useDecorStore((s) => s.selectFurniture)
   const setFurnitureChoice = useDecorStore((s) => s.setFurnitureChoice)
+  const setTvSizeInches = useDecorStore((s) => s.setTvSizeInches)
   const setFurnitureTransform = useDecorStore((s) => s.setFurnitureTransform)
   const resetFurnitureTransform = useDecorStore((s) => s.resetFurnitureTransform)
   const deleteFurniture = useDecorStore((s) => s.deleteFurniture)
@@ -500,6 +504,34 @@ function FurnitureTabPanel({
         <MoveIcon />
         <span>在画面中直接按住选中的家具即可拖移位置，底部快捷栏可一键旋转与缩放。</span>
       </div>
+
+      {current.supportsTvSize && (
+        <div className="repeat-panel" role="region" aria-label="电视屏幕尺寸切换">
+          <div className="repeat-panel__head">
+            <span>电视屏幕尺寸</span>
+            <span className="section-head__meta">
+              {getTvSizeSpec(tvSizeInches).label} · {getTvSizeSpec(tvSizeInches).widthCm}×{getTvSizeSpec(tvSizeInches).heightCm}cm（推荐视距 {getTvSizeSpec(tvSizeInches).idealDistance}）
+            </span>
+          </div>
+          <div className="dock__selector-row" role="group" aria-label="快捷切换电视尺寸">
+            {TV_SIZE_OPTIONS.map((opt) => {
+              const active = tvSizeInches === opt.inches
+              return (
+                <button
+                  key={opt.inches}
+                  type="button"
+                  className={`selector-chip ${active ? 'is-active' : ''}`}
+                  aria-pressed={active}
+                  onClick={() => setTvSizeInches(opt.inches)}
+                >
+                  <span>{opt.label}</span>
+                  <span className="selector-chip__badge selector-chip__badge--muted">{opt.tag}</span>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      )}
 
       {upload && (
         <div

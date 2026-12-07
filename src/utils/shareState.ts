@@ -6,6 +6,7 @@ import type {
   LightingPresetId,
   RoomOverride,
   SurfaceId,
+  TvSizeInches,
   WallDisplayMode,
 } from '../types/decor'
 
@@ -17,6 +18,7 @@ export interface ShareableScheme {
   fc?: Record<string, string>
   ft?: Record<string, FurnitureTransform>
   ff?: Record<string, string>
+  ts?: TvSizeInches
   wm?: WallDisplayMode
   lp?: LightingPresetId
   cl?: Partial<CustomLightingState>
@@ -72,6 +74,7 @@ export function readSchemeFromUrl(): ShareableScheme | null {
       fc: parsed.fc,
       ft: parsed.ft,
       ff: parsed.ff,
+      ts: parsed.ts,
       wm: parsed.wm,
       lp: parsed.lp,
       cl: parsed.cl,

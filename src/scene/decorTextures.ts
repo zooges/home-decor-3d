@@ -22,7 +22,7 @@ function loadTiledTex(
   tex.wrapS = THREE.RepeatWrapping
   tex.wrapT = THREE.RepeatWrapping
   tex.repeat.set(repeat[0], repeat[1])
-  tex.anisotropy = 8
+  tex.anisotropy = 16
   tex.needsUpdate = true
   return tex
 }
@@ -366,7 +366,7 @@ export function getBuiltInArtworkTexture(artworkId: string): THREE.CanvasTexture
 
   const tex = new THREE.CanvasTexture(canvas)
   tex.colorSpace = THREE.SRGBColorSpace
-  tex.anisotropy = 8
+  tex.anisotropy = 16
   tex.needsUpdate = true
   artCache.set(artworkId, tex)
   return tex

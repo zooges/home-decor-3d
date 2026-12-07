@@ -382,6 +382,7 @@ function renderMaterialCanvases(asset: MaterialAsset): {
     }
 
     case 'plank-wood':
+    case 'wood-tile':
     case 'timber-ceiling': {
       const rows = asset.pattern === 'timber-ceiling' ? 6 : 8
       const rowH = s / rows
@@ -480,7 +481,8 @@ function renderMaterialCanvases(asset: MaterialAsset): {
       break
     }
 
-    case 'marble-tile': {
+    case 'marble-tile':
+    case 'soft-matte-tile': {
       paintMineralNoise(ctx, bumpCtx, baseRgb, rng, 30, 12, 400)
       // 有机大理石脉络
       for (let v = 0; v < 18; v++) {
@@ -542,13 +544,13 @@ export function getProceduralTextureSet(asset: MaterialAsset): ProceduralTexture
   map.colorSpace = THREE.SRGBColorSpace
   map.wrapS = THREE.RepeatWrapping
   map.wrapT = THREE.RepeatWrapping
-  map.anisotropy = 8
+  map.anisotropy = 16
   map.needsUpdate = true
 
   const bumpMap = new THREE.CanvasTexture(bumpCanvas)
   bumpMap.wrapS = THREE.RepeatWrapping
   bumpMap.wrapT = THREE.RepeatWrapping
-  bumpMap.anisotropy = 4
+  bumpMap.anisotropy = 8
   bumpMap.needsUpdate = true
 
   // 缩略图使用小尺寸 DataURL，避免占用过多内存

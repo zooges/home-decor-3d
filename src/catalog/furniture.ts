@@ -1,11 +1,33 @@
-import type { FurnitureAsset, FurnitureCategory } from '../types/decor'
+import type { FurnitureAsset, FurnitureCategory, TvSizeInches } from '../types/decor'
+
+export interface TvSizeSpec {
+  inches: TvSizeInches
+  label: string
+  widthCm: number
+  heightCm: number
+  scaleFactor: number
+  idealDistance: string
+  tag: string
+}
+
+export const TV_SIZE_OPTIONS: TvSizeSpec[] = [
+  { inches: 55, label: '55寸', widthCm: 123, heightCm: 70, scaleFactor: 55 / 75, idealDistance: '2.0~2.6m', tag: '轻巧小巧' },
+  { inches: 65, label: '65寸', widthCm: 145, heightCm: 83, scaleFactor: 65 / 75, idealDistance: '2.4~3.2m', tag: '紧凑卧室/客卧' },
+  { inches: 75, label: '75寸', widthCm: 167, heightCm: 95, scaleFactor: 1.0, idealDistance: '2.8~3.8m', tag: '黄金主流' },
+  { inches: 85, label: '85寸', widthCm: 189, heightCm: 108, scaleFactor: 85 / 75, idealDistance: '3.2~4.2m', tag: '横厅推荐' },
+  { inches: 98, label: '98寸', widthCm: 218, heightCm: 124, scaleFactor: 98 / 75, idealDistance: '3.6~4.8m', tag: '家庭影院' },
+]
+
+export function getTvSizeSpec(inches: TvSizeInches): TvSizeSpec {
+  return TV_SIZE_OPTIONS.find((item) => item.inches === inches) ?? TV_SIZE_OPTIONS[2]
+}
 
 export const CATEGORY_LABELS: Record<FurnitureCategory, string> = {
   sofa: '沙发',
   table: '桌几',
   chair: '单椅',
   lamp: '落地灯',
-  cabinet: '柜体',
+  cabinet: '电视柜 / 移动电视架',
   bed: '床具',
   plant: '盆栽绿植',
 }
@@ -135,8 +157,8 @@ export const FURNITURE: FurnitureAsset[] = [
     swatchColor: '#c7a45a',
     secondaryColor: '#f2ece0',
     replaceableMaterials: ['Fabric', 'Body'],
-    dimensions: '68 × 35 × 186 cm',
-    baseDimensionsCm: [68, 35, 186],
+    dimensions: '34 × 100 × 182 cm',
+    baseDimensionsCm: [34, 100, 182],
   },
   {
     id: 'lamp-cylinder-paper',
@@ -151,11 +173,11 @@ export const FURNITURE: FurnitureAsset[] = [
     baseDimensionsCm: [32, 32, 158],
   },
 
-  // 电视柜 / 边柜（2 件）
+  // 电视柜 / 可移动电视架 / 极简纯壁挂（6 件，全部支持 55/65/75/85/98 寸电视尺寸实时切换！）
   {
     id: 'cabinet-oak-media',
-    name: '弧形卷帘格栅电视柜 + 75寸屏',
-    subtitle: '2.20m 实扫曲木竖格栅圆角电视柜，配 75 寸超薄壁画 OLED 与釉面摆件',
+    name: '弧形卷帘格栅电视柜 + OLED 画框屏',
+    subtitle: '2.20m 实扫曲木竖格栅圆角电视柜，支持 55~98 寸电视自由切换',
     category: 'cabinet',
     modelUrl: '/models/cabinet-oak-media.glb',
     swatchColor: '#be9568',
@@ -163,11 +185,12 @@ export const FURNITURE: FurnitureAsset[] = [
     replaceableMaterials: ['Wood', 'Body'],
     dimensions: '220 × 42 × 160 cm',
     baseDimensionsCm: [220, 42, 160],
+    supportsTvSize: true,
   },
   {
     id: 'cabinet-walnut-credenza',
-    name: '胡桃木中古长电视柜 + 75寸屏',
-    subtitle: '2.24m 深胡桃木四门柜配黄铜拉手与 75 寸壁画电视',
+    name: '胡桃木中古长电视柜 + OLED 画框屏',
+    subtitle: '2.24m 深胡桃木四门柜配黄铜拉手，支持 55~98 寸电视尺寸切换',
     category: 'cabinet',
     modelUrl: '/models/cabinet-walnut-credenza.glb',
     swatchColor: '#684834',
@@ -175,6 +198,59 @@ export const FURNITURE: FurnitureAsset[] = [
     replaceableMaterials: ['Wood', 'Body'],
     dimensions: '224 × 42 × 160 cm',
     baseDimensionsCm: [224, 42, 160],
+    supportsTvSize: true,
+  },
+  {
+    id: 'tv-stand-rolling-cream',
+    name: '奶油白滑轮可移动电视架（网红推车）',
+    subtitle: '96×52cm 钢制双立柱配 4 只 3D 万向静音轮与白橡托盘，全屋随处推拉摆放，支持 55~98 寸屏',
+    category: 'cabinet',
+    modelUrl: '/models/tv-stand-rolling-cream.glb',
+    swatchColor: '#ede6dc',
+    secondaryColor: '#c29b70',
+    replaceableMaterials: ['Body', 'Wood'],
+    dimensions: '167 × 48 × 166 cm（支架 96×48cm）',
+    baseDimensionsCm: [167, 48, 166],
+    supportsTvSize: true,
+  },
+  {
+    id: 'tv-stand-rolling-black',
+    name: '曜石黑滑轮可移动电视架',
+    subtitle: '96×48cm 哑光黑钢双立柱配深胡桃木托盘与静音刹车轮，极简工业质感，支持 55~98 寸屏',
+    category: 'cabinet',
+    modelUrl: '/models/tv-stand-rolling-black.glb',
+    swatchColor: '#2a2b2d',
+    secondaryColor: '#6b4a35',
+    replaceableMaterials: ['Body', 'Wood'],
+    dimensions: '167 × 48 × 166 cm（支架 96×48cm）',
+    baseDimensionsCm: [167, 48, 166],
+    supportsTvSize: true,
+  },
+  {
+    id: 'tv-stand-easel-walnut',
+    name: '胡桃木三脚画架式移动电视架',
+    subtitle: '92×46cm 雕塑感美式黑胡桃三脚架配拉丝黄铜脚套，去电视柜化轻盈艺术感，支持 55~98 寸屏',
+    category: 'cabinet',
+    modelUrl: '/models/tv-stand-easel-walnut.glb',
+    swatchColor: '#5e402d',
+    secondaryColor: '#c8a660',
+    replaceableMaterials: ['Wood'],
+    dimensions: '167 × 46 × 166 cm（三脚 92×46cm）',
+    baseDimensionsCm: [167, 46, 166],
+    supportsTvSize: true,
+  },
+  {
+    id: 'tv-wall-mount-only',
+    name: '极简零地柜纯壁挂悬浮电视',
+    subtitle: '去电视柜化极简方案：超薄隐形壁挂架 + 悬浮回音壁，彻底释放客厅地面通道，支持 55~98 寸屏',
+    category: 'cabinet',
+    modelUrl: '/models/tv-wall-mount-only.glb',
+    swatchColor: '#252629',
+    secondaryColor: '#dcd5ca',
+    replaceableMaterials: [],
+    dimensions: '167 × 8 × 110 cm（壁挂距地 54~164cm）',
+    baseDimensionsCm: [167, 8, 110],
+    supportsTvSize: true,
   },
 
   // 床具（4 件 — 严格按各卧室实测净尺寸打造：主卧 1.8m / 次卧1 1.5m / 次卧2 1.35m）

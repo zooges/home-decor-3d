@@ -232,21 +232,21 @@ function ArchitecturalRenderEffects() {
     <EffectComposer multisampling={4} enableNormalPass>
       <N8AO
         halfRes={false}
-        aoRadius={0.56}
-        intensity={2.25}
-        distanceFalloff={0.8}
-        quality="medium"
-        color="#211810"
+        aoRadius={0.46}
+        intensity={2.55}
+        distanceFalloff={0.75}
+        quality="high"
+        color="#1a120b"
       />
       <Bloom
         mipmapBlur
-        luminanceThreshold={lightingPreset === 'night' ? 0.92 : 1.04}
-        intensity={lightingPreset === 'night' ? 0.46 : 0.32}
-        radius={0.62}
+        luminanceThreshold={lightingPreset === 'night' ? 0.92 : 1.06}
+        intensity={lightingPreset === 'night' ? 0.46 : 0.28}
+        radius={0.58}
       />
-      <BrightnessContrast brightness={0.015} contrast={0.055} />
-      <HueSaturation saturation={0.035} />
-      <Vignette offset={0.38} darkness={0.18} />
+      <BrightnessContrast brightness={-0.015} contrast={0.095} />
+      <HueSaturation saturation={0.045} />
+      <Vignette offset={0.4} darkness={0.18} />
       <ToneMapping mode={ToneMappingMode.AGX} />
     </EffectComposer>
   )
@@ -385,7 +385,7 @@ export function RoomScene() {
       >
         <Canvas
           shadows
-          dpr={[1, 2]}
+          dpr={[1.25, 2]}
           camera={{ position: DEFAULT_PRESET.position, fov: 64, near: 0.08, far: 120 }}
           gl={{
             antialias: true,
@@ -437,17 +437,17 @@ export function RoomScene() {
             color={lighting.fillColor}
           />
 
-          {/* 室内可控分区灯光（日间高度克制避免冲淡自然窗光立体阴影，夜景/暖光模式饱满温馨） */}
+          {/* 室内可控分区灯光（日间高度克制避免冲淡自然窗光立体阴影及天花光斑，夜景/暖光模式饱满温馨） */}
           <pointLight
-            position={[toWorldX(2.05), 2.58, toWorldZ(8.25)]}
-            intensity={(isDarkSky ? 2.5 : 0.48) * mainMult + 0.16 * coveMult}
+            position={[toWorldX(2.05), 2.38, toWorldZ(8.25)]}
+            intensity={(isDarkSky ? 2.5 : 0.26) * mainMult + 0.12 * coveMult}
             distance={7.8}
             decay={2}
             color={lightColor}
           />
           <pointLight
             position={[toWorldX(4.95), 2.02, toWorldZ(8.25)]}
-            intensity={(isDarkSky ? 2.4 : 0.56) * mainMult + 0.15 * coveMult}
+            intensity={(isDarkSky ? 2.4 : 0.34) * mainMult + 0.12 * coveMult}
             distance={6.2}
             decay={2}
             color={lightColor}

@@ -23,6 +23,8 @@ import {
   CATEGORY_LABELS,
   FURNITURE_FINISH_OPTIONS,
   getFurnitureOrFallback,
+  getTvSizeSpec,
+  TV_SIZE_OPTIONS,
 } from '../catalog/furniture'
 import {
   getMaterialOrFallback,
@@ -368,6 +370,7 @@ export function SpecCard() {
   const furnitureChoice = useDecorStore((s) => s.furnitureChoice)
   const furnitureTransforms = useDecorStore((s) => s.furnitureTransforms)
   const furnitureFinishOverrides = useDecorStore((s) => s.furnitureFinishOverrides)
+  const tvSizeInches = useDecorStore((s) => s.tvSizeInches)
   const customLighting = useDecorStore((s) => s.customLighting)
   const decorFinishOverrides = useDecorStore((s) => s.decorFinishOverrides)
   const hiddenDecor = useDecorStore((s) => s.hiddenDecor)
@@ -383,6 +386,7 @@ export function SpecCard() {
   const clearRoomFloorMaterial = useDecorStore((s) => s.clearRoomFloorMaterial)
   const setFurnitureFinish = useDecorStore((s) => s.setFurnitureFinish)
   const setFurnitureTransform = useDecorStore((s) => s.setFurnitureTransform)
+  const setTvSizeInches = useDecorStore((s) => s.setTvSizeInches)
 
   const [editingRoom, setEditingRoom] = useState(false)
   const [draftRoomName, setDraftRoomName] = useState('')
@@ -699,6 +703,7 @@ export function SpecCard() {
 
     const activeFinish =
       FURNITURE_FINISH_OPTIONS.find((f) => f.id === activeFinishId) ?? FURNITURE_FINISH_OPTIONS[0]
+    const tvSpec = asset.supportsTvSize ? getTvSizeSpec(tvSizeInches) : null
 
     return (
       <section className="spec-card" aria-label={`${anchor.label}具体参数`}>
@@ -750,6 +755,37 @@ export function SpecCard() {
         </div>
 
         <div className="decor-editor">
+          {tvSpec && (
+            <div className="decor-swatch-block">
+              <div className="decor-swatch-block__head">
+                <span>电视屏幕尺寸（1:1 真实比例）</span>
+                <span className="decor-swatch-block__val">
+                  {tvSpec.label} · {tvSpec.widthCm}×{tvSpec.heightCm}cm
+                </span>
+              </div>
+              <div className="dock__selector-row" role="group" aria-label="选择电视屏幕尺寸">
+                {TV_SIZE_OPTIONS.map((opt) => {
+                  const active = tvSizeInches === opt.inches
+                  return (
+                    <button
+                      key={opt.inches}
+                      type="button"
+                      className={`selector-chip ${active ? 'is-active' : ''}`}
+                      aria-pressed={active}
+                      title={`${opt.widthCm}×${opt.heightCm}cm · 推荐视距 ${opt.idealDistance}`}
+                      onClick={() => setTvSizeInches(opt.inches)}
+                    >
+                      <span>{opt.label}</span>
+                    </button>
+                  )
+                })}
+              </div>
+              <p className="spec-card__note">
+                当前 {tvSpec.label}（{tvSpec.tag}），推荐观影距离 {tvSpec.idealDistance}；仅等比缩放电视屏，柜体与滑轮架保持 1:1 真实尺寸。
+              </p>
+            </div>
+          )}
+
           <div className="decor-swatch-block">
             <div className="decor-swatch-block__head">
               <span>独立换色 / 材质质感</span>

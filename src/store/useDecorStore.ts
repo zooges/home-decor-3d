@@ -34,6 +34,7 @@ import type {
   SurfaceId,
   ToastNotice,
   TransformGizmoMode,
+  TvSizeInches,
   UploadedImage,
   ViewMode,
   VrPose,
@@ -123,6 +124,7 @@ interface PersistedSlice {
   furnitureChoice: Record<string, string>
   furnitureTransforms: Record<string, FurnitureTransform>
   furnitureFinishOverrides: Record<string, string>
+  tvSizeInches: TvSizeInches
   wallMode: WallDisplayMode
   lightingPreset: LightingPresetId
   customLighting: CustomLightingState
@@ -212,6 +214,7 @@ interface DecorStoreState extends PersistedSlice {
   setSurfaceMaterial: (surface: SurfaceId, materialId: string) => void
   setSurfaceRepeat: (surface: SurfaceId, repeat: [number, number]) => void
   setFurnitureChoice: (anchorId: string, furnitureId: string) => void
+  setTvSizeInches: (size: TvSizeInches) => void
   setFurnitureTransform: (anchorId: string, partial: Partial<FurnitureTransform>) => void
   resetFurnitureTransform: (anchorId: string) => void
   setTransformMode: (mode: TransformGizmoMode) => void
@@ -323,6 +326,15 @@ function createInitialAnchorNullMap<T>(): Record<string, T | null> {
 function clampRepeatValue(value: number): number {
   if (!Number.isFinite(value)) return 1.5
   return Math.min(12, Math.max(0.5, Math.round(value * 2) / 2))
+}
+
+const VALID_TV_SIZES: TvSizeInches[] = [55, 65, 75, 85, 98]
+
+function sanitizeTvSize(raw: unknown): TvSizeInches {
+  if (typeof raw === 'number' && VALID_TV_SIZES.includes(raw as TvSizeInches)) {
+    return raw as TvSizeInches
+  }
+  return 75
 }
 
 const VALID_CEILING_STYLES: CeilingLightStyle[] = [
@@ -489,6 +501,7 @@ function sanitizeSnapshot(raw: Partial<SchemeSnapshot> | undefined): SchemeSnaps
     furnitureChoice,
     furnitureTransforms,
     furnitureFinishOverrides: sanitizeStringRecord(raw?.furnitureFinishOverrides),
+    tvSizeInches: sanitizeTvSize(raw?.tvSizeInches),
     wallMode,
     lightingPreset,
     customLighting: sanitizeCustomLighting(raw?.customLighting),
@@ -540,6 +553,7 @@ function schemeToPersistedPatch(scheme: ShareableScheme): Partial<PersistedSlice
     furnitureChoice: scheme.fc,
     furnitureTransforms: scheme.ft,
     furnitureFinishOverrides: scheme.ff,
+    tvSizeInches: scheme.ts ? sanitizeTvSize(scheme.ts) : undefined,
     wallMode: scheme.wm,
     lightingPreset: scheme.lp,
     customLighting: scheme.cl ? sanitizeCustomLighting(scheme.cl) : undefined,
@@ -573,6 +587,7 @@ function extractCurrentSnapshot(s: DecorStoreState): SchemeSnapshot {
     furnitureChoice: { ...s.furnitureChoice },
     furnitureTransforms,
     furnitureFinishOverrides: { ...s.furnitureFinishOverrides },
+    tvSizeInches: s.tvSizeInches,
     wallMode: s.wallMode,
     lightingPreset: s.lightingPreset,
     customLighting: { ...s.customLighting },
@@ -614,6 +629,7 @@ export const useDecorStore = create<DecorStoreState>()(
       furnitureChoice: createInitialFurnitureChoices(),
       furnitureTransforms: {},
       furnitureFinishOverrides: {},
+      tvSizeInches: 75,
       furnitureUpload: createInitialAnchorNullMap<string>(),
       furnitureTextureReport: createInitialAnchorNullMap<FurnitureTextureReport>(),
       uploads: {},
@@ -1121,6 +1137,11 @@ export const useDecorStore = create<DecorStoreState>()(
         }))
       },
 
+      setTvSizeInches: (size) =>
+        set({
+          tvSizeInches: sanitizeTvSize(size),
+        }),
+
       setFurnitureTransform: (anchorId, partial) => {
         set((state) => {
           const current =
@@ -1402,6 +1423,7 @@ export const useDecorStore = create<DecorStoreState>()(
           ...(Object.keys(fc).length > 0 ? { fc } : {}),
           ...(Object.keys(s.furnitureTransforms).length > 0 ? { ft: s.furnitureTransforms } : {}),
           ...(Object.keys(s.furnitureFinishOverrides).length > 0 ? { ff: s.furnitureFinishOverrides } : {}),
+          ...(s.tvSizeInches !== 75 ? { ts: s.tvSizeInches } : {}),
           ...(s.wallMode !== 'full' ? { wm: s.wallMode } : {}),
           ...(s.lightingPreset !== 'daylight' ? { lp: s.lightingPreset } : {}),
           ...(Object.keys(cl).length > 0 ? { cl } : {}),
@@ -1465,6 +1487,7 @@ export const useDecorStore = create<DecorStoreState>()(
           furnitureChoice: createInitialFurnitureChoices(),
           furnitureTransforms: {},
           furnitureFinishOverrides: {},
+          tvSizeInches: 75,
           furnitureUpload: createInitialAnchorNullMap<string>(),
           furnitureTextureReport: createInitialAnchorNullMap<FurnitureTextureReport>(),
           uploads: {},
@@ -1498,7 +1521,7 @@ export const useDecorStore = create<DecorStoreState>()(
       },
     }),
     {
-      name: 'home-decor-3d:v8-precision',
+      name: 'home-decor-3d:v11-studio',
       storage: createJSONStorage(() => localStorage),
       partialize: (state): PersistedSlice => ({
         surfaceMaterial: state.surfaceMaterial,
@@ -1507,6 +1530,7 @@ export const useDecorStore = create<DecorStoreState>()(
         furnitureChoice: state.furnitureChoice,
         furnitureTransforms: state.furnitureTransforms,
         furnitureFinishOverrides: state.furnitureFinishOverrides,
+        tvSizeInches: state.tvSizeInches,
         wallMode: state.wallMode,
         lightingPreset: state.lightingPreset,
         customLighting: state.customLighting,

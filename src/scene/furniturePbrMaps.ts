@@ -17,7 +17,7 @@ function loadTiledTex(relPath: string, repeat: [number, number], isColor: boolea
   tex.wrapS = THREE.RepeatWrapping
   tex.wrapT = THREE.RepeatWrapping
   tex.repeat.set(repeat[0], repeat[1])
-  tex.anisotropy = 8
+  tex.anisotropy = 16
   if (isColor) {
     tex.colorSpace = THREE.SRGBColorSpace
   }
@@ -231,8 +231,8 @@ export function upgradeToPhysicalFabricMaterial(
  * 并柔化实扫真皮/柜体的高光反射，彻底消除 WebGL 塑料感
  */
 export function enhanceModelMaterialsWithMicroPbr(root: THREE.Object3D): void {
-  const linenPack = getRealPbrPack('rough_linen', [4.6, 4.6], 'diff_light.jpg', 'rough_matte.jpg')
-  const rugPack = getRealPbrPack('poly_wool_herringbone', [4.8, 4.8], 'diff_light.jpg', 'rough_matte.jpg')
+  const linenPack = getRealPbrPack('rough_linen', [8.2, 8.2], 'diff_light.jpg', 'rough_matte.jpg')
+  const rugPack = getRealPbrPack('poly_wool_herringbone', [5.2, 5.2], 'diff_light.jpg', 'rough_matte.jpg')
   const oakPack = getRealPbrPack('laminate_floor_03', [1.6, 1.6])
   const walnutPack = getRealPbrPack('mocha_oak_veneer', [1.8, 1.8])
   const leatherPack = getRealPbrPack('brown_leather', [2.8, 2.8], 'diff.jpg', 'rough_satin.jpg')
@@ -301,7 +301,7 @@ export function enhanceModelMaterialsWithMicroPbr(root: THREE.Object3D): void {
       } else if (name.includes('rug')) {
         mat.map = rugPack.map
         mat.normalMap = rugPack.normalMap
-        mat.normalScale.set(1.45, 1.45)
+        mat.normalScale.set(1.55, 1.55)
         mat.roughnessMap = rugPack.roughnessMap
         mat.color.set('#e6dfd2')
         mat.roughness = 0.98
@@ -317,16 +317,16 @@ export function enhanceModelMaterialsWithMicroPbr(root: THREE.Object3D): void {
       } else if (name.includes('curtain')) {
         mat.map = linenPack.map
         mat.normalMap = linenPack.normalMap
-        mat.normalScale.set(0.55, 0.55)
+        mat.normalScale.set(0.85, 0.85)
         mat.roughnessMap = linenPack.roughnessMap
         mat.roughness = 0.96
         mats[i] = upgradeToPhysicalFabricMaterial(mat, 0.72)
         replaced = true
       } else if (name.includes('fabric')) {
-        // 织物沙发/床品/抱枕升级为带真实微绒 sheen 与提亮亚麻纤维纹理的物理材质，彻底根除塑料高光
+        // 织物沙发/床品/抱枕升级为带真实微绒 sheen 与高频实拍亚麻纤维纹理的物理材质，近景织纹锐利清晰
         mat.map = linenPack.map
         mat.normalMap = linenPack.normalMap
-        mat.normalScale.set(0.75, 0.75)
+        mat.normalScale.set(1.15, 1.15)
         mat.roughnessMap = linenPack.roughnessMap
         mat.roughness = 0.96
         mats[i] = upgradeToPhysicalFabricMaterial(mat, 0.72)

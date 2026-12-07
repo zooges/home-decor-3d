@@ -579,15 +579,16 @@ def add_tube_curve(name, points, radius, mat, col, bevel_res=8):
     return obj
 
 
-def add_tv_art_unit(col, center_y, base_z, m_metal, m_screen):
-    """75 寸极窄画框 OLED 艺术电视（167 × 95 cm，适配 3.8~4.1m 观影开间）+ 声霸"""
+def add_tv_art_unit(col, center_y, base_z, m_metal, m_screen, include_stand=True, include_soundbar=True, soundbar_y=None, soundbar_z=None):
+    """75 寸极窄画框 OLED 艺术电视（167 × 95 cm，适配 3.8~4.1m 观影开间；前端可按 55~98 寸无损实时等比缩放）"""
     tv_w, tv_h = 1.67, 0.95
-    add_bevel_box("TvFrame", (tv_w, 0.032, tv_h), (0, center_y, base_z), bevel=0.005, segments=2, mat=m_metal, col=col)
-    add_bevel_box("TvStand", (0.30, 0.068, 0.14), (0, center_y, base_z - tv_h * 0.5 - 0.065), bevel=0.005, mat=m_metal, col=col)
+    add_bevel_box("TvFrame", (tv_w, 0.030, tv_h), (0, center_y, base_z), bevel=0.0045, segments=2, mat=m_metal, col=col)
+    if include_stand:
+        add_bevel_box("TvStand", (0.30, 0.068, 0.14), (0, center_y, base_z - tv_h * 0.5 - 0.065), bevel=0.005, mat=m_metal, col=col)
     bm = bmesh.new()
     uv_layer = bm.loops.layers.uv.verify()
-    sw, sh = tv_w - 0.038, tv_h - 0.038
-    sy = center_y - 0.0175
+    sw, sh = tv_w - 0.032, tv_h - 0.032
+    sy = center_y - 0.0165
     v0 = bm.verts.new((-sw * 0.5, sy, base_z - sh * 0.5))
     v1 = bm.verts.new((sw * 0.5, sy, base_z - sh * 0.5))
     v2 = bm.verts.new((sw * 0.5, sy, base_z + sh * 0.5))
@@ -596,7 +597,125 @@ def add_tv_art_unit(col, center_y, base_z, m_metal, m_screen):
     for loop, uv in zip(face.loops, [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]):
         loop[uv_layer].uv = uv
     create_obj_from_bm("TvArtScreen", bm, m_screen, col, smooth=False, custom_uv=True)
-    add_bevel_box("Soundbar", (0.98, 0.082, 0.048), (0, center_y - 0.09, base_z - tv_h * 0.5 - 0.10), bevel=0.010, mat=m_metal, col=col)
+    if include_soundbar:
+        sby = (center_y - 0.09) if soundbar_y is None else soundbar_y
+        sbz = (base_z - tv_h * 0.5 - 0.10) if soundbar_z is None else soundbar_z
+        add_bevel_box("Soundbar", (0.96, 0.078, 0.046), (0, sby, sbz), bevel=0.010, mat=m_metal, col=col)
+
+
+def add_swivel_caster(prefix, cx, cy, m_metal, m_rubber, col):
+    """写实 3D 万向静音刹车滑轮（Ø60mm 橡胶轮 + 金属轮叉 + 顶轴 + 轴心钉，轮底严格落于 z=0.000）"""
+    # 橡胶滚轮（半径 0.030m，轴向沿 X，底部 z=0.000）
+    add_cylinder(f"{prefix}_Wheel", 0.030, 0.030, 0.026, (cx, cy, 0.030), rot=(0, math.pi / 2.0, 0), segs=24, bevel=0.004, mat=m_rubber, col=col)
+    # 金属中心轴套
+    add_cylinder(f"{prefix}_Axle", 0.010, 0.010, 0.034, (cx, cy, 0.030), rot=(0, math.pi / 2.0, 0), segs=16, mat=m_metal, col=col)
+    # U 型金属轮叉与转向顶轴
+    add_bevel_box(f"{prefix}_ForkL", (0.006, 0.024, 0.038), (cx - 0.016, cy, 0.048), bevel=0.001, mat=m_metal, col=col)
+    add_bevel_box(f"{prefix}_ForkR", (0.006, 0.024, 0.038), (cx + 0.016, cy, 0.048), bevel=0.001, mat=m_metal, col=col)
+    add_cylinder(f"{prefix}_Stem", 0.014, 0.014, 0.026, (cx, cy, 0.068), segs=18, mat=m_metal, col=col)
+
+
+def build_tv_stand_rolling(col, frame_rgba, shelf_rgba, accent_rgba, dark_mode=False):
+    """高定极简双立柱滑轮可移动电视支架（96 × 52 × 165cm，4只3D万向静音轮 + 实木置物托盘 + 75寸可调尺寸画框电视）"""
+    m_frame = make_mat("Body", frame_rgba, roughness=0.34, metallic=0.22 if not dark_mode else 0.42)
+    m_wood = make_mat("Wood", shelf_rgba, roughness=0.46)
+    m_metal = make_mat("Metal", accent_rgba, roughness=0.24, metallic=0.82)
+    m_tv_bezel = make_mat("Metal_Frame", (0.14, 0.14, 0.15, 1.0), roughness=0.28, metallic=0.72)
+    m_rubber = make_mat("Metal_CasterRubber", (0.12, 0.12, 0.13, 1.0), roughness=0.72, metallic=0.05)
+    m_screen = make_mat("Metal_Screen", (0.95, 0.94, 0.91, 1.0), roughness=0.18, metallic=0.08)
+
+    # 1. 4 只 3D 万向静音橡胶滑轮（轮底精准贴合 z=0）
+    for idx, (wx, wy) in enumerate(((-0.42, -0.21), (0.42, -0.21), (-0.42, 0.21), (0.42, 0.21))):
+        add_swivel_caster(f"Caster_{idx}", wx, wy, m_metal, m_rubber, col)
+
+    # 2. 低重心钢制 H 型圆角滑轮底座（z=0.075..0.115m）
+    add_bevel_box("BaseCross", (0.88, 0.11, 0.036), (0, 0.02, 0.095), bevel=0.010, segments=2, mat=m_frame, col=col)
+    for sx in (-0.42, 0.42):
+        add_bevel_box(f"BaseRail_{sx}", (0.072, 0.48, 0.036), (sx, 0.0, 0.095), bevel=0.010, segments=2, mat=m_frame, col=col)
+
+    # 3. 双圆形静音立柱 + 后置理线槽与 VESA 挂架横梁
+    for sx in (-0.23, 0.23):
+        add_cylinder(f"Column_{sx}", 0.022, 0.022, 1.32, (sx, 0.035, 0.755), segs=28, bevel=0.004, mat=m_frame, col=col)
+    # 顶部圆弧连接桥 + VESA 背部钢板挂架
+    add_bevel_box("TopBridge", (0.50, 0.044, 0.036), (0, 0.035, 1.41), bevel=0.010, mat=m_frame, col=col)
+    add_bevel_box("VesaBarTop", (0.76, 0.022, 0.048), (0, 0.010, 1.32), bevel=0.004, mat=m_tv_bezel, col=col)
+    add_bevel_box("VesaBarBot", (0.76, 0.022, 0.048), (0, 0.010, 1.02), bevel=0.004, mat=m_tv_bezel, col=col)
+    for vx in (-0.26, 0.26):
+        add_bevel_box(f"VesaArm_{vx}", (0.034, 0.024, 0.44), (vx, 0.004, 1.17), bevel=0.003, mat=m_tv_bezel, col=col)
+
+    # 4. 温润实木置物托盘（z=0.45m）+ 机顶盒与艺术画册
+    add_bevel_box("MediaTray", (0.78, 0.28, 0.024), (0, -0.055, 0.45), bevel=0.008, segments=2, mat=m_wood, col=col)
+    for sx in (-0.23, 0.23):
+        add_bevel_box(f"TrayBracket_{sx}", (0.036, 0.20, 0.020), (sx, -0.035, 0.43), bevel=0.003, mat=m_frame, col=col)
+    add_bevel_box("MediaBox", (0.16, 0.14, 0.028), (-0.24, -0.06, 0.476), bevel=0.004, mat=m_tv_bezel, col=col)
+    add_bevel_box("TrayBook1", (0.24, 0.17, 0.020), (0.20, -0.06, 0.472), rot=(0, 0, -0.14), bevel=0.003, mat=m_frame, col=col)
+
+    # 5. 75 寸极窄画框 OLED 艺术电视（基准中心 z=1.18m，无柜脚，声霸置于实木托盘前沿）
+    add_tv_art_unit(col, -0.018, 1.18, m_tv_bezel, m_screen, include_stand=False, include_soundbar=False)
+
+
+def build_tv_stand_rolling_cream(col):
+    """奶油白钢制滑轮可移动电视架 + 原木托盘"""
+    build_tv_stand_rolling(
+        col,
+        frame_rgba=(0.93, 0.90, 0.85, 1.0),
+        shelf_rgba=(0.76, 0.61, 0.44, 1.0),
+        accent_rgba=(0.78, 0.66, 0.42, 1.0),
+        dark_mode=False,
+    )
+
+
+def build_tv_stand_rolling_black(col):
+    """哑光曜石黑钢制滑轮可移动电视架 + 胡桃木托盘"""
+    build_tv_stand_rolling(
+        col,
+        frame_rgba=(0.16, 0.16, 0.17, 1.0),
+        shelf_rgba=(0.40, 0.27, 0.19, 1.0),
+        accent_rgba=(0.72, 0.73, 0.75, 1.0),
+        dark_mode=True,
+    )
+
+
+def build_tv_stand_easel_walnut(col):
+    """意式胡桃木三脚画架可移动电视架（Studio Easel 雕塑风：46cm 紧凑进深绝不碰墙 + 拉丝黄铜平底脚垫严格贴地 + 75寸可调屏）"""
+    m_wood = make_mat("Wood", (0.38, 0.25, 0.17, 1.0), roughness=0.42)
+    m_brass = make_mat("Metal", (0.80, 0.66, 0.38, 1.0), roughness=0.22, metallic=0.88)
+    m_dark = make_mat("Metal_Frame", (0.14, 0.14, 0.15, 1.0), roughness=0.28, metallic=0.72)
+    m_screen = make_mat("Metal_Screen", (0.95, 0.94, 0.91, 1.0), roughness=0.18, metallic=0.08)
+
+    hub = Vector((0.0, 0.015, 1.18))
+    # 总进深严格控制在 46cm (-0.25..+0.21)，落位电视柜默认点位 bpX=0.27 时后脚距背景墙仍留 2cm 净距绝不穿墙！
+    feet = [
+        ("LegFL", Vector((-0.44, -0.24, 0.014))),
+        ("LegFR", Vector((0.44, -0.24, 0.014))),
+        ("LegBack", Vector((0.0, 0.20, 0.014))),
+    ]
+    for lname, foot in feet:
+        vec = hub - foot
+        length = vec.length
+        mid = (foot + hub) * 0.5
+        rot_e = Vector((0, 0, 1)).rotation_difference(vec.normalized()).to_euler()
+        add_cylinder(lname, 0.015, 0.022, length, tuple(mid), rot=(rot_e.x, rot_e.y, rot_e.z), segs=24, mat=m_wood, col=col)
+        # 底部黄铜保护脚套 + 严格平底贴地脚垫 (z=0.000..0.016)
+        ferrule_mid = foot + vec.normalized() * 0.042
+        add_cylinder(f"{lname}_BrassTip", 0.016, 0.017, 0.084, tuple(ferrule_mid), rot=(rot_e.x, rot_e.y, rot_e.z), segs=24, mat=m_brass, col=col)
+        add_cylinder(f"{lname}_Pad", 0.019, 0.017, 0.016, (foot.x, foot.y, 0.008), segs=20, mat=m_brass, col=col)
+
+    # 顶部拉丝黄铜汇聚轴座 + 背部 VESA 钢梁
+    add_cylinder("EaselHub", 0.042, 0.038, 0.11, tuple(hub), segs=28, bevel=0.006, mat=m_brass, col=col)
+    add_bevel_box("VesaCross", (0.80, 0.024, 0.052), (0, -0.025, 1.18), bevel=0.004, mat=m_dark, col=col)
+    # 中段胡桃木三角稳固拉杆（z=0.44m）
+    add_cylinder("BraceFront", 0.011, 0.011, 0.56, (0, -0.145, 0.44), rot=(0, math.pi / 2.0, 0), segs=18, mat=m_wood, col=col)
+    add_tv_art_unit(col, -0.055, 1.18, m_dark, m_screen, include_stand=False, include_soundbar=False)
+
+
+def build_tv_wall_mount_only(col):
+    """极简去电视柜化纯壁挂悬浮电视（背板严丝紧贴西墙背景板 x=0.04，配悬浮回音壁，零落地占地）"""
+    m_dark = make_mat("Metal", (0.14, 0.14, 0.15, 1.0), roughness=0.28, metallic=0.72)
+    m_screen = make_mat("Metal_Screen", (0.95, 0.94, 0.91, 1.0), roughness=0.18, metallic=0.08)
+    # 隐形超薄壁挂背板：在默认点位 bpX=0.27、rotY=+90° 下，+Y=0.22 精准贴合 x=0.05 电视背景岩板，零悬空缝隙！
+    add_bevel_box("WallBracket", (0.68, 0.024, 0.34), (0, 0.212, 1.16), bevel=0.003, mat=m_dark, col=col)
+    add_tv_art_unit(col, 0.184, 1.16, m_dark, m_screen, include_stand=False, include_soundbar=True, soundbar_y=0.182, soundbar_z=0.56)
 
 
 # ================== 18 件实拍高模 + 真实物理布料家具（严格 1:1 真实家装尺度） ==================
@@ -723,13 +842,10 @@ def build_table_glass_chrome(col):
     add_bevel_box("GlassTop", (1.16, 0.64, 0.020), (0, 0, 0.36), bevel=0.005, segments=2, mat=m_glass, col=col)
     add_bevel_box("GlassShelf", (0.94, 0.48, 0.015), (0, 0, 0.13), bevel=0.004, segments=2, mat=m_glass, col=col)
     for x in (-0.49, 0.49):
-        add_tube_curve(
-            f"ChromeFrame_{x}",
-            [(x, -0.29, 0.34), (x, -0.29, 0.016), (x, 0.29, 0.016), (x, 0.29, 0.34), (x, -0.29, 0.34)],
-            radius=0.014,
-            mat=m_chrome,
-            col=col,
-        )
+        add_cylinder(f"ChromeBarBot_{x}", 0.014, 0.014, 0.58, (x, 0.0, 0.014), rot=(math.pi / 2.0, 0, 0), segs=20, mat=m_chrome, col=col)
+        add_cylinder(f"ChromeBarTop_{x}", 0.014, 0.014, 0.58, (x, 0.0, 0.346), rot=(math.pi / 2.0, 0, 0), segs=20, mat=m_chrome, col=col)
+        for y in (-0.29, 0.29):
+            add_cylinder(f"ChromePost_{x}_{y}", 0.014, 0.014, 0.34, (x, y, 0.18), segs=20, mat=m_chrome, col=col)
     for y in (-0.22, 0.22):
         add_cylinder("TieBar", 0.010, 0.010, 0.98, (0, y, 0.125), rot=(0, math.pi / 2.0, 0), mat=m_chrome, col=col)
 
@@ -1143,6 +1259,10 @@ FURNITURE_BUILDERS = [
     ("lamp-cylinder-paper", build_lamp_cylinder_paper),
     ("cabinet-oak-media", build_cabinet_oak_media),
     ("cabinet-walnut-credenza", build_cabinet_walnut_credenza),
+    ("tv-stand-rolling-cream", build_tv_stand_rolling_cream),
+    ("tv-stand-rolling-black", build_tv_stand_rolling_black),
+    ("tv-stand-easel-walnut", build_tv_stand_easel_walnut),
+    ("tv-wall-mount-only", build_tv_wall_mount_only),
     ("bed-nordic-oak", build_bed_nordic_oak),
     ("bed-cloud-fabric", build_bed_cloud_fabric),
     ("bed-guest-150", build_bed_guest_150),

@@ -133,6 +133,7 @@ export function FurnitureSlot({ anchor }: { anchor: Anchor }) {
   const transformMode = useDecorStore((s) => s.transformMode)
   const snapToGrid = useDecorStore((s) => s.snapToGrid)
   const customLighting = useDecorStore((s) => s.customLighting)
+  const tvSizeInches = useDecorStore((s) => s.tvSizeInches)
   const draggingFurnitureId = useDecorStore((s) => s.draggingFurnitureId)
 
   const selectFurniture = useDecorStore((s) => s.selectFurniture)
@@ -176,6 +177,46 @@ export function FurnitureSlot({ anchor }: { anchor: Anchor }) {
       dragCleanupRef.current?.()
     }
   }, [])
+
+  // 响应 55/65/75/85/98 寸电视尺寸切换：仅围绕屏幕几何中心精确等比缩放电视边框与画屏，柜体与滑轮支架保持 1:1 严丝贴地
+  useEffect(() => {
+    if (!glbInstance || !asset.supportsTvSize) return
+    const tvMeshes: THREE.Mesh[] = []
+    glbInstance.traverse((node) => {
+      if (!(node instanceof THREE.Mesh)) return
+      const low = (node.name || '').toLowerCase()
+      if (/^tv(frame|artscreen|back|bezel|screen)/i.test(low)) {
+        tvMeshes.push(node)
+      }
+    })
+    if (tvMeshes.length === 0) return
+
+    const frameRef = tvMeshes.find((m) => m.name.toLowerCase().includes('frame')) ?? tvMeshes[0]
+    if (!frameRef.userData.__tvPivot) {
+      frameRef.geometry.computeBoundingBox()
+      const bb = frameRef.geometry.boundingBox
+      const pivot = bb ? bb.getCenter(new THREE.Vector3()) : new THREE.Vector3(0, 1.14, 0)
+      for (const m of tvMeshes) {
+        m.userData.__tvPivot = pivot.clone()
+        m.userData.__tvOrigPos = m.position.clone()
+        m.userData.__tvOrigScale = m.scale.clone()
+      }
+    }
+
+    const s = tvSizeInches / 75
+    const yLift = Math.max(0, (s - 1) * 0.24)
+    for (const m of tvMeshes) {
+      const pivot = m.userData.__tvPivot as THREE.Vector3
+      const origPos = m.userData.__tvOrigPos as THREE.Vector3
+      const origScale = m.userData.__tvOrigScale as THREE.Vector3
+      m.scale.set(origScale.x * s, origScale.y * s, origScale.z)
+      m.position.set(
+        origPos.x + pivot.x * (1 - s),
+        origPos.y + pivot.y * (1 - s) + yLift,
+        origPos.z
+      )
+    }
+  }, [asset.supportsTvSize, glbInstance, tvSizeInches])
 
   // 响应灯光面板开关与色温，同步落地灯与床头台灯发光强度
   useEffect(() => {
@@ -479,7 +520,10 @@ export function FurnitureSlot({ anchor }: { anchor: Anchor }) {
 
   const showGizmo = isSelected && transformMode !== 'off' && Boolean(slotGroup)
   const compactBedScale: [number, number, number] =
-    (anchor.id === 'guestBed1' || anchor.id === 'guestBed2') && asset.category === 'bed' && glbInstance
+    (anchor.id === 'guestBed1' || anchor.id === 'guestBed2') &&
+    asset.category === 'bed' &&
+    !asset.id.startsWith('bed-guest-') &&
+    glbInstance
       ? [0.76, 0.94, 0.9]
       : [1, 1, 1]
 

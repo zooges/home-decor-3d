@@ -29,6 +29,8 @@ export type BuiltInDecorId =
 
 export type CameraLensId = 'wide' | 'standard' | 'eye'
 
+export type TvSizeInches = 55 | 65 | 75 | 85 | 98
+
 export interface DecorFinishState {
   tvWallPanel: string
   tvWallSlats: string
@@ -73,6 +75,7 @@ export interface SchemeSnapshot {
   furnitureChoice: Record<string, string>
   furnitureTransforms: Record<string, FurnitureTransform>
   furnitureFinishOverrides: Record<string, string>
+  tvSizeInches: TvSizeInches
   wallMode: WallDisplayMode
   lightingPreset: LightingPresetId
   customLighting: CustomLightingState
@@ -103,6 +106,8 @@ export type MaterialPattern =
   | 'oak-slats'
   | 'herringbone-wood'
   | 'plank-wood'
+  | 'wood-tile'
+  | 'soft-matte-tile'
   | 'terrazzo'
   | 'marble-tile'
   | 'matte-paint'
@@ -175,6 +180,8 @@ export interface FurnitureAsset {
   dimensions: string
   /** 基准长 × 宽 × 高（厘米），用于按缩放比例动态计算实时参数 */
   baseDimensionsCm?: [number, number, number]
+  /** 是否包含电视屏幕（支持 55/65/75/85/98 寸实时等比切换） */
+  supportsTvSize?: boolean
 }
 
 export interface UploadedImage {

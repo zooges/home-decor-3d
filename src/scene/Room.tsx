@@ -104,22 +104,24 @@ function getOrCreateOverrideFloorMaterial(materialId: string): THREE.MeshPhysica
   const asset = getMaterialById(materialId)
   if (!asset) return null
   const isStone = asset.pattern === 'marble-tile' || asset.pattern === 'terrazzo'
+  const isSoftMatte = asset.pattern === 'soft-matte-tile'
+  const isWoodTile = asset.pattern === 'wood-tile'
   const isWood = asset.pattern === 'herringbone-wood' || asset.pattern === 'plank-wood'
   const mat = new THREE.MeshPhysicalMaterial({
     name: `RoomFloorOverride_${materialId}`,
     color: asset.tintColor ?? asset.color,
-    roughness: isStone ? 0.72 : isWood ? 0.76 : 0.86,
+    roughness: isStone ? 0.72 : isSoftMatte ? 0.86 : isWoodTile ? 0.84 : isWood ? 0.76 : 0.88,
     metalness: asset.metalness,
-    clearcoat: isStone ? 0.32 : isWood ? 0.24 : 0.1,
-    clearcoatRoughness: isStone ? 0.24 : isWood ? 0.3 : 0.45,
-    specularIntensity: isStone ? 0.68 : isWood ? 0.58 : 0.38,
+    clearcoat: isStone ? 0.30 : isSoftMatte ? 0.14 : isWoodTile ? 0.16 : isWood ? 0.22 : 0.08,
+    clearcoatRoughness: isStone ? 0.26 : isSoftMatte ? 0.42 : isWoodTile ? 0.38 : isWood ? 0.32 : 0.48,
+    specularIntensity: isStone ? 0.65 : isSoftMatte ? 0.44 : isWoodTile ? 0.46 : isWood ? 0.54 : 0.34,
     side: THREE.FrontSide,
   })
   const configure = (tex: THREE.Texture, isColor: boolean) => {
     tex.wrapS = THREE.RepeatWrapping
     tex.wrapT = THREE.RepeatWrapping
     tex.repeat.set(asset.repeat[0], asset.repeat[1])
-    tex.anisotropy = 8
+    tex.anisotropy = 16
     if (isColor) tex.colorSpace = THREE.SRGBColorSpace
     tex.needsUpdate = true
   }
@@ -205,11 +207,12 @@ function useRoomCyclesMaps(): { aoTex: THREE.Texture | null; lightmapTex: THREE.
 }
 
 function computeLightmapStrength(preset: LightingPresetId, sunBrightness: number): number {
+  // 适度收敛叠加式间接光强度（保留 Cycles 真实窗光衰减与深邃立体阴影反差，彻底消除“发灰发雾”感）
   const sun = Math.max(0, Math.min(1.6, sunBrightness))
-  if (preset === 'night') return 0.08
-  if (preset === 'warm') return 0.72 + 0.68 * sun
-  if (preset === 'studio') return 0.78 + 0.56 * sun
-  return 0.76 + 0.84 * sun
+  if (preset === 'night') return 0.06
+  if (preset === 'warm') return 0.52 + 0.40 * sun
+  if (preset === 'studio') return 0.62 + 0.44 * sun
+  return 0.58 + 0.42 * sun
 }
 
 function matchDecorId(name: string): BuiltInDecorId | null {
@@ -292,7 +295,9 @@ function matchDecorId(name: string): BuiltInDecorId | null {
   if (
     lower === 'doorleaves' ||
     lower === 'doorframes' ||
+    lower === 'doormetalinlay' ||
     lower === 'entrydoor' ||
+    lower === 'entrysmartlock' ||
     lower === 'doorhardware'
   ) {
     return 'doors'
@@ -1159,6 +1164,46 @@ export function Room() {
               m.roughness = 0.08
               m.metalness = 0.18
               m.envMapIntensity = 1.25
+            } else if (nLow === 'doormetalinlay') {
+              // 房门拉丝香槟青铜竖向金属嵌条（近景微闪丝滑金属高光）
+              m.color.set('#8f7958')
+              m.roughness = 0.26
+              m.metalness = 0.88
+              m.envMapIntensity = 1.18
+            } else if (nLow === 'doorhardware') {
+              // 双面分体静音黄铜执手、合页与地面门吸
+              m.color.set('#c9aa6c')
+              m.roughness = 0.22
+              m.metalness = 0.90
+              m.envMapIntensity = 1.25
+            } else if (nLow === 'entrysmartlock') {
+              // 入户装甲门黑晶触控智能指纹锁面板
+              m.color.set('#16171a')
+              m.roughness = 0.14
+              m.metalness = 0.22
+              m.envMapIntensity = 1.05
+            } else if (nLow === 'acvents') {
+              // 中央空调加长极简哑黑出风口与导风百叶
+              m.color.set('#191a1c')
+              m.roughness = 0.44
+              m.metalness = 0.32
+              m.envMapIntensity = 0.45
+            } else if (nLow === 'doorthresholds') {
+              // 厨卫过门石（哑光浅米洞石）
+              const pbr = getDecorPbrSet('textures/pbr/marble_01', [1.2, 1.2])
+              m.map = pbr.map
+              m.normalMap = pbr.normalMap
+              m.normalScale.set(0.24, 0.24)
+              m.color.set('#ded7cc')
+              m.roughness = 0.46
+              m.metalness = 0.02
+              m.envMapIntensity = 0.55
+            } else if (nLow === 'wallswitches' || nLow === 'wallswitchrockers') {
+              // 86 型极简无框墙壁开关面板与翘板按键
+              m.color.set(nLow === 'wallswitches' ? '#ece8e1' : '#f6f3ed')
+              m.roughness = 0.52
+              m.metalness = 0.04
+              m.envMapIntensity = 0.35
             }
           }
         }
@@ -1229,19 +1274,22 @@ export function Room() {
 
           const nextAo = allowSurfaceBaked && roomAoTex ? roomAoTex : null
           const nextLm = allowSurfaceBaked && roomLightmapTex ? roomLightmapTex : null
-          const nextAoInt = FLOOR_SURFACES.has(surface) ? 0.88 : 1.0
-          const nextLmInt = nextLm ? (surface === 'ceiling' ? lmIntensity * 0.85 : lmIntensity) : 0
+          const nextAoInt = FLOOR_SURFACES.has(surface) ? 1.05 : surface === 'ceiling' ? 1.12 : 1.18
+          const nextLmInt = nextLm ? (surface === 'ceiling' ? lmIntensity * 0.78 : lmIntensity) : 0
+          const nextEnvInt = FLOOR_SURFACES.has(surface) ? 0.98 : surface === 'ceiling' ? 0.20 : 0.30
 
           if (
             mat.aoMap !== nextAo ||
             mat.lightMap !== nextLm ||
-            Math.abs(mat.lightMapIntensity - nextLmInt) > 0.01
+            Math.abs(mat.lightMapIntensity - nextLmInt) > 0.01 ||
+            Math.abs(mat.aoMapIntensity - nextAoInt) > 0.01 ||
+            Math.abs(mat.envMapIntensity - nextEnvInt) > 0.01
           ) {
             mat.aoMap = nextAo
             mat.aoMapIntensity = nextAoInt
             mat.lightMap = nextLm
             mat.lightMapIntensity = nextLmInt
-            mat.envMapIntensity = FLOOR_SURFACES.has(surface) ? 0.96 : 0.34
+            mat.envMapIntensity = nextEnvInt
             mat.needsUpdate = true
           }
           if (overrideMat) {

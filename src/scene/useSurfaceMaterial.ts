@@ -16,7 +16,7 @@ function configureTexture(
   texture.wrapS = THREE.RepeatWrapping
   texture.wrapT = THREE.RepeatWrapping
   texture.repeat.set(repeat[0], repeat[1])
-  texture.anisotropy = 8
+  texture.anisotropy = 16
   if (isColor) {
     texture.colorSpace = THREE.SRGBColorSpace
   }
@@ -185,29 +185,46 @@ export function useSurfaceMaterial(surface: SurfaceId, isSelected: boolean): THR
         material.roughnessMap = null
       }
       material.color.set(asset.tintColor ?? '#ffffff')
-      // 真实建筑材质光哑反差：柔抛石材/水磨石/木蜡油地板具备真实丝滑窗光掠射反射，莱姆石/乳胶漆墙顶保持纯绒哑光
+      // 真实建筑材质光哑反差：
+      // - 柔抛洞石/水磨石具备温和窗光掠射；柔面哑光砖呈现 18° 肌肤釉丝绒微光；木纹砖与木蜡油木地板保留自然漫反射；
+      // - 天花彻底锁死 0.98 极低镜面强度，彻底根除顶面虚浮高光斑！
       if (isFloorGroup) {
         if (asset.pattern === 'marble-tile' || asset.pattern === 'terrazzo') {
           material.roughness = loadedRoughness ? 0.72 : 0.34
-          material.clearcoat = 0.32
-          material.clearcoatRoughness = 0.24
-          material.specularIntensity = 0.68
+          material.clearcoat = 0.30
+          material.clearcoatRoughness = 0.26
+          material.specularIntensity = 0.65
+        } else if (asset.pattern === 'soft-matte-tile') {
+          material.roughness = loadedRoughness ? 0.86 : 0.54
+          material.clearcoat = 0.14
+          material.clearcoatRoughness = 0.42
+          material.specularIntensity = 0.44
+        } else if (asset.pattern === 'wood-tile') {
+          material.roughness = loadedRoughness ? 0.84 : 0.56
+          material.clearcoat = 0.16
+          material.clearcoatRoughness = 0.38
+          material.specularIntensity = 0.46
         } else if (asset.pattern === 'herringbone-wood' || asset.pattern === 'plank-wood') {
           material.roughness = loadedRoughness ? 0.76 : 0.42
-          material.clearcoat = 0.24
-          material.clearcoatRoughness = 0.30
-          material.specularIntensity = 0.58
+          material.clearcoat = 0.22
+          material.clearcoatRoughness = 0.32
+          material.specularIntensity = 0.54
         } else {
-          material.roughness = loadedRoughness ? 0.86 : 0.62
-          material.clearcoat = 0.10
-          material.clearcoatRoughness = 0.45
-          material.specularIntensity = 0.38
+          material.roughness = loadedRoughness ? 0.88 : 0.64
+          material.clearcoat = 0.08
+          material.clearcoatRoughness = 0.48
+          material.specularIntensity = 0.34
         }
+      } else if (surface === 'ceiling') {
+        material.roughness = 0.98
+        material.clearcoat = 0
+        material.clearcoatRoughness = 1
+        material.specularIntensity = 0.04
       } else {
         material.roughness = loadedRoughness ? Math.min(1, asset.roughness) : asset.roughness
         material.clearcoat = 0
         material.clearcoatRoughness = 1
-        material.specularIntensity = 0.16
+        material.specularIntensity = 0.12
       }
       material.metalness = asset.metalness
     } else if (!asset.mapUrl && loadedNormal) {
@@ -226,10 +243,10 @@ export function useSurfaceMaterial(surface: SurfaceId, isSelected: boolean): THR
         material.roughnessMap = null
       }
       material.color.set(asset.tintColor ?? asset.color)
-      material.roughness = asset.roughness
-      material.metalness = asset.metalness
+      material.roughness = surface === 'ceiling' ? 0.98 : asset.roughness
+      material.metalness = surface === 'ceiling' ? 0 : asset.metalness
       material.clearcoat = 0
-      material.specularIntensity = isFloorGroup ? 0.45 : 0.15
+      material.specularIntensity = surface === 'ceiling' ? 0.04 : isFloorGroup ? 0.45 : 0.12
     } else {
       const procedural = getProceduralTextureSet(asset)
       clonedColor = procedural.map.clone()

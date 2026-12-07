@@ -229,8 +229,13 @@ def build_walls_and_details(wall_height: float, is_full: bool, mats, arch_col):
     bm_win_glass = bmesh.new()
     bm_door_frame = bmesh.new()
     bm_door_leaf = bmesh.new()
+    bm_door_inlay = bmesh.new()
     bm_brass = bmesh.new()
     bm_entry_door = bmesh.new()
+    bm_entry_lock = bmesh.new()
+    bm_thresholds = bmesh.new()
+    bm_switches = bmesh.new()
+    bm_switch_trim = bmesh.new()
 
     # 外墙统一按户型图净尺寸向室外侧偏移（内墙面严格对齐 0.00 / 10.13 / 0.00 / 2.37 / 11.67，绝不吃掉任何房间净面积！）
     # 内隔墙按标准 10cm 精装轻质隔墙建模（主卧承重墙与阳台短垛 12cm），所有拐角严丝合缝封闭
@@ -584,53 +589,253 @@ def build_walls_and_details(wall_height: float, is_full: bool, mats, arch_col):
                         g2 = bp_to_bl(fmid + 0.006, abs_s + 0.045, vis_top - 0.04)
                     add_box_mesh(bm_win_glass, g1.x, g1.y, wb + 0.04, g2.x, g2.y, vis_top - 0.04)
             else:
-                jt = thickness + 0.026
+                jt = thickness + 0.016
                 target_frame_bm = bm_entry_door if tag == "entry" else bm_door_frame
+                arch_w = 0.064  # 外露门套线宽度 64mm
+                arch_d = 0.016  # 门套线突出墙面 16mm
 
-                def add_jamb(ms0, ms1, mh0, mh1):
+                def add_jamb_box(bm_t, ms0, ms1, c0, c1, mh0, mh1, bv=0.003):
                     if is_horiz:
-                        q1 = bp_to_bl(ms0, fixed_c + jt / 2.0, mh0)
-                        q2 = bp_to_bl(ms1, fixed_c - jt / 2.0, mh1)
+                        q1 = bp_to_bl(ms0, max(c0, c1), mh0)
+                        q2 = bp_to_bl(ms1, min(c0, c1), mh1)
                     else:
-                        q1 = bp_to_bl(fixed_c - jt / 2.0, ms1, mh0)
-                        q2 = bp_to_bl(fixed_c + jt / 2.0, ms0, mh1)
-                    add_box_mesh(target_frame_bm, q1.x, q1.y, mh0, q2.x, q2.y, mh1, bevel_width=0.004)
+                        q1 = bp_to_bl(min(c0, c1), ms1, mh0)
+                        q2 = bp_to_bl(max(c0, c1), ms0, mh1)
+                    add_box_mesh(bm_t, q1.x, q1.y, mh0, q2.x, q2.y, mh1, bevel_width=bv)
 
-                add_jamb(abs_s, abs_s + 0.04, 0.0, vis_top)
-                add_jamb(abs_e - 0.04, abs_e, 0.0, vis_top)
-                if wall_height >= op_t - 0.02:
-                    add_jamb(abs_s, abs_e, vis_top - 0.04, vis_top)
+                # 1. 内套板（包覆墙厚）
                 if tag == "entry":
-                    add_vertical_face_on_wall(bm_entry_door, False, fixed_c + 0.008, abs_s + 0.04, abs_e - 0.04, 0.0, vis_top - 0.04, +1)
+                    # 入户门位于 ext-west 净边界 x=0，门套向室内侧 +x 与墙体 -x 稳固包边
+                    jc0, jc1 = fixed_c - 0.065, fixed_c + 0.016
+                else:
+                    jc0, jc1 = fixed_c - jt / 2.0, fixed_c + jt / 2.0
+
+                add_jamb_box(target_frame_bm, abs_s, abs_s + 0.036, jc0, jc1, 0.0, vis_top, bv=0.003)
+                add_jamb_box(target_frame_bm, abs_e - 0.036, abs_e, jc0, jc1, 0.0, vis_top, bv=0.003)
+                if wall_height >= op_t - 0.02:
+                    add_jamb_box(target_frame_bm, abs_s, abs_e, jc0, jc1, vis_top - 0.036, vis_top, bv=0.003)
+
+                # 2. 内侧阶梯门挡止口条（门扇合页闭合处真实凹凸层次）
+                if tag != "entry" and op_type == "door":
+                    add_jamb_box(target_frame_bm, abs_s + 0.034, abs_s + 0.048, fixed_c - 0.014, fixed_c + 0.014, 0.0, vis_top - 0.034, bv=0.002)
+                    add_jamb_box(target_frame_bm, abs_e - 0.048, abs_e - 0.034, fixed_c - 0.014, fixed_c + 0.014, 0.0, vis_top - 0.034, bv=0.002)
+                    if wall_height >= op_t - 0.02:
+                        add_jamb_box(target_frame_bm, abs_s + 0.034, abs_e - 0.034, fixed_c - 0.014, fixed_c + 0.014, vis_top - 0.048, vis_top - 0.034, bv=0.002)
+
+                # 3. 双面分层实木门套线（主套线 64mm×16mm + 内侧阶梯收口线 36mm×21mm，光影立体感拉满）
+                if tag == "entry":
+                    casing_sides = [(fixed_c, fixed_c + arch_d), (fixed_c + arch_d - 0.002, fixed_c + arch_d + 0.006)]
+                else:
+                    casing_sides = [
+                        (fixed_c - half_t - arch_d, fixed_c - half_t + 0.002),
+                        (fixed_c + half_t - 0.002, fixed_c + half_t + arch_d),
+                    ]
+                for cs0, cs1 in casing_sides:
+                    add_jamb_box(target_frame_bm, abs_s - arch_w, abs_s + 0.018, cs0, cs1, 0.0, vis_top + (arch_w if wall_height >= op_t - 0.02 else 0.0), bv=0.004)
+                    add_jamb_box(target_frame_bm, abs_e - 0.018, abs_e + arch_w, cs0, cs1, 0.0, vis_top + (arch_w if wall_height >= op_t - 0.02 else 0.0), bv=0.004)
+                    if wall_height >= op_t - 0.02:
+                        add_jamb_box(target_frame_bm, abs_s - arch_w, abs_e + arch_w, cs0, cs1, vis_top - 0.018, vis_top + arch_w, bv=0.004)
+                # 第二层细倒角外阶梯线（仅内门双面）
+                if tag != "entry":
+                    for step_c0, step_c1 in (
+                        (fixed_c - half_t - arch_d - 0.006, fixed_c - half_t - arch_d + 0.002),
+                        (fixed_c + half_t + arch_d - 0.002, fixed_c + half_t + arch_d + 0.006),
+                    ):
+                        add_jamb_box(target_frame_bm, abs_s - 0.042, abs_s + 0.012, step_c0, step_c1, 0.0, vis_top + (0.042 if wall_height >= op_t - 0.02 else 0.0), bv=0.002)
+                        add_jamb_box(target_frame_bm, abs_e - 0.012, abs_e + 0.042, step_c0, step_c1, 0.0, vis_top + (0.042 if wall_height >= op_t - 0.02 else 0.0), bv=0.002)
+                        if wall_height >= op_t - 0.02:
+                            add_jamb_box(target_frame_bm, abs_s - 0.042, abs_e + 0.042, step_c0, step_c1, vis_top - 0.012, vis_top + 0.042, bv=0.002)
+
+                # 4. 高精立体装甲入户门（58mm实心胡桃木装甲门体 + 水平分缝造型 + 拉丝金属竖向嵌条 + 智能指纹推拉锁 + 电子猫眼 + 不锈钢门槛）
+                if tag == "entry":
+                    es0, es1 = abs_s + 0.036, abs_e - 0.036
+                    eh_top = vis_top - 0.036
+                    # 58mm 实心门扇主体
+                    add_jamb_box(bm_entry_door, es0, es1, fixed_c - 0.048, fixed_c + 0.010, 0.014, eh_top, bv=0.004)
+                    # 立体外框装饰线与极简分段凹槽线条
+                    for gz in (0.48, 0.96, 1.44, 1.84):
+                        if gz < eh_top - 0.05:
+                            add_jamb_box(bm_door_inlay, es0 + 0.04, es1 - 0.04, fixed_c + 0.008, fixed_c + 0.014, gz - 0.004, gz + 0.004, bv=0.001)
+                    # 竖向拉丝青铜金属嵌条
+                    add_jamb_box(bm_door_inlay, es0 + 0.16, es0 + 0.172, fixed_c + 0.008, fixed_c + 0.015, 0.08, eh_top - 0.08, bv=0.001)
+                    if is_full:
+                        # 3D 推拉式智能指纹密码锁（黑晶玻璃面板 + 极简拉丝青铜推拉把手 + 下部反锁旋钮）
+                        ls0, ls1 = es0 + 0.065, es0 + 0.140
+                        add_jamb_box(bm_entry_lock, ls0, ls1, fixed_c + 0.010, fixed_c + 0.030, 0.88, 1.24, bv=0.004)
+                        # 智能锁立式拉丝推拉桥形把手
+                        add_jamb_box(bm_brass, ls0 + 0.018, ls1 - 0.018, fixed_c + 0.046, fixed_c + 0.062, 0.94, 1.18, bv=0.004)
+                        add_jamb_box(bm_brass, ls0 + 0.022, ls1 - 0.022, fixed_c + 0.028, fixed_c + 0.050, 1.145, 1.175, bv=0.002)
+                        add_jamb_box(bm_brass, ls0 + 0.022, ls1 - 0.022, fixed_c + 0.028, fixed_c + 0.050, 0.945, 0.975, bv=0.002)
+                        # 下方独立机械反锁旋钮圆座
+                        lock_knob_c = bp_to_bl(fixed_c + 0.032, (ls0 + ls1) * 0.5, 0.91)
+                        bmesh.ops.create_cone(bm_brass, cap_ends=True, cap_tris=False, segments=20, radius1=0.016, radius2=0.014, depth=0.018, matrix=Matrix.Translation(lock_knob_c) @ Matrix.Rotation(math.pi / 2.0, 4, "Y"))
+                        # 智能广角电子猫眼（门扇居中 h=1.54m）
+                        eye_c = bp_to_bl(fixed_c + 0.014, (es0 + es1) * 0.5, 1.54)
+                        bmesh.ops.create_cone(bm_entry_lock, cap_ends=True, cap_tris=False, segments=24, radius1=0.024, radius2=0.022, depth=0.012, matrix=Matrix.Translation(eye_c) @ Matrix.Rotation(math.pi / 2.0, 4, "Y"))
+                        bmesh.ops.create_cone(bm_brass, cap_ends=True, cap_tris=False, segments=20, radius1=0.014, radius2=0.014, depth=0.015, matrix=Matrix.Translation(eye_c) @ Matrix.Rotation(math.pi / 2.0, 4, "Y"))
+                    # 入户不锈钢门槛收口条
+                    add_jamb_box(bm_brass, abs_s, abs_e, fixed_c - 0.055, fixed_c + 0.025, 0.0, 0.013, bv=0.002)
+
+                # 5. 高定极简静音室内门（44mm 实心门扇 + 双面阶梯造型框 + 双面竖向拉丝金属嵌条 +
+                #    双面分体圆座 3D 静音执手与锁芯盖 + 锁舌钢片 + 3 组竖向合页 + 地面磁吸门吸）
                 if is_full and tag in ("ajar_north", "ajar_east", "ajar_south"):
-                    door_w = (abs_e - abs_s) - 0.085
-                    door_h = vis_top - 0.045
-                    door_t = 0.042
+                    door_w = (abs_e - abs_s) - 0.078
+                    door_h = vis_top - 0.044
+                    door_t = 0.044
                     angle = math.radians(26)
                     if tag == "ajar_north":
-                        hinge = bp_to_bl(abs_s + 0.04, fixed_c, 0.0)
-                        res = bmesh.ops.create_cube(bm_door_leaf, size=1.0)
-                        verts = res["verts"]
-                        m_local = Matrix.Translation((door_w / 2.0, door_t / 2.0, door_h / 2.0)) @ Matrix.Diagonal((door_w, door_t, door_h, 1.0))
-                        bmesh.ops.transform(bm_door_leaf, matrix=Matrix.Translation(hinge) @ Matrix.Rotation(angle, 4, "Z") @ m_local, verts=verts)
-                        h_pos = Matrix.Translation(hinge) @ Matrix.Rotation(angle, 4, "Z") @ Vector((door_w - 0.09, door_t + 0.03, 1.02))
-                        add_box_mesh(bm_brass, h_pos.x - 0.06, h_pos.y - 0.015, h_pos.z - 0.012, h_pos.x + 0.02, h_pos.y + 0.015, h_pos.z + 0.012, bevel_width=0.003)
+                        hinge = bp_to_bl(abs_s + 0.039, fixed_c, 0.0)
+                        M_door = Matrix.Translation(hinge) @ Matrix.Rotation(+angle, 4, "Z") @ Matrix.Translation((0.0, door_t / 2.0, 0.0))
                     elif tag == "ajar_south":
-                        hinge = bp_to_bl(abs_s + 0.04, fixed_c, 0.0)
-                        res = bmesh.ops.create_cube(bm_door_leaf, size=1.0)
-                        verts = res["verts"]
-                        m_local = Matrix.Translation((door_w / 2.0, -door_t / 2.0, door_h / 2.0)) @ Matrix.Diagonal((door_w, door_t, door_h, 1.0))
-                        bmesh.ops.transform(bm_door_leaf, matrix=Matrix.Translation(hinge) @ Matrix.Rotation(-angle, 4, "Z") @ m_local, verts=verts)
-                        h_pos = Matrix.Translation(hinge) @ Matrix.Rotation(-angle, 4, "Z") @ Vector((door_w - 0.09, -(door_t + 0.03), 1.02))
-                        add_box_mesh(bm_brass, h_pos.x - 0.06, h_pos.y - 0.015, h_pos.z - 0.012, h_pos.x + 0.02, h_pos.y + 0.015, h_pos.z + 0.012, bevel_width=0.003)
-                    elif tag == "ajar_east":
-                        hinge = bp_to_bl(fixed_c, abs_s + 0.04, 0.0)
-                        res = bmesh.ops.create_cube(bm_door_leaf, size=1.0)
-                        verts = res["verts"]
-                        m_local = Matrix.Translation((door_t / 2.0, -door_w / 2.0, door_h / 2.0)) @ Matrix.Diagonal((door_t, door_w, door_h, 1.0))
-                        bmesh.ops.transform(bm_door_leaf, matrix=Matrix.Translation(hinge) @ Matrix.Rotation(angle, 4, "Z") @ m_local, verts=verts)
-                        h_pos = Matrix.Translation(hinge) @ Matrix.Rotation(angle, 4, "Z") @ Vector((door_t + 0.03, -(door_w - 0.09), 1.02))
-                        add_box_mesh(bm_brass, h_pos.x - 0.015, h_pos.y - 0.02, h_pos.z - 0.012, h_pos.x + 0.015, h_pos.y + 0.06, h_pos.z + 0.012, bevel_width=0.003)
+                        hinge = bp_to_bl(abs_s + 0.039, fixed_c, 0.0)
+                        M_door = Matrix.Translation(hinge) @ Matrix.Rotation(-angle, 4, "Z") @ Matrix.Translation((0.0, -door_t / 2.0, 0.0))
+                    else:  # ajar_east
+                        hinge = bp_to_bl(fixed_c, abs_s + 0.039, 0.0)
+                        M_door = Matrix.Translation(hinge) @ Matrix.Rotation(-math.pi / 2.0 + angle, 4, "Z") @ Matrix.Translation((0.0, door_t / 2.0, 0.0))
+
+                    def add_door_local_box(bm_t, u0, u1, v0, v1, z0, z1, bv=0.0):
+                        lu0, lu1 = min(u0, u1), max(u0, u1)
+                        lv0, lv1 = min(v0, v1), max(v0, v1)
+                        lz0, lz1 = min(z0, z1), max(z0, z1)
+                        if lu1 - lu0 < 1e-4 or lv1 - lv0 < 1e-4 or lz1 - lz0 < 1e-4:
+                            return
+                        res_b = bmesh.ops.create_cube(bm_t, size=1.0)
+                        vs = res_b["verts"]
+                        m_loc = (
+                            Matrix.Translation(((lu0 + lu1) * 0.5, (lv0 + lv1) * 0.5, (lz0 + lz1) * 0.5))
+                            @ Matrix.Diagonal((lu1 - lu0, lv1 - lv0, lz1 - lz0, 1.0))
+                        )
+                        bmesh.ops.transform(bm_t, matrix=M_door @ m_loc, verts=vs)
+                        if bv > 0.0:
+                            es = list({e for v in vs for e in v.link_edges})
+                            bmesh.ops.bevel(bm_t, geom=es, offset=bv, segments=2, affect="EDGES", clamp_overlap=True)
+
+                    def add_door_local_cyl(bm_t, u, v, z, r1, r2, depth, axis="V", segs=20):
+                        if axis == "V":
+                            rot = Matrix.Rotation(math.pi / 2.0, 4, "X")
+                        elif axis == "U":
+                            rot = Matrix.Rotation(math.pi / 2.0, 4, "Y")
+                        else:
+                            rot = Matrix.Identity(4)
+                        bmesh.ops.create_cone(
+                            bm_t,
+                            cap_ends=True,
+                            cap_tris=False,
+                            segments=segs,
+                            radius1=r1,
+                            radius2=r2,
+                            depth=depth,
+                            matrix=M_door @ Matrix.Translation((u, v, z)) @ rot,
+                        )
+
+                    # 5A. 实心门芯主体（底部留 6mm 真实离地缝隙）
+                    ht = door_t * 0.5
+                    add_door_local_box(bm_door_leaf, 0.0, door_w, -ht, +ht, 0.006, door_h, bv=0.003)
+
+                    # 5B. 双面立体极简造型框（左右竖挺 72mm + 上下横冒 82mm，形成 4mm 柔和内凹层次）
+                    stile_w = 0.072
+                    rail_h = 0.082
+                    relief = 0.004
+                    for face_s in (-1.0, +1.0):
+                        v_in = face_s * (ht - 0.001)
+                        v_out = face_s * (ht + relief)
+                        add_door_local_box(bm_door_leaf, 0.004, stile_w, v_in, v_out, 0.008, door_h - 0.004, bv=0.0015)
+                        add_door_local_box(bm_door_leaf, door_w - stile_w, door_w - 0.004, v_in, v_out, 0.008, door_h - 0.004, bv=0.0015)
+                        add_door_local_box(bm_door_leaf, stile_w, door_w - stile_w, v_in, v_out, 0.008, rail_h, bv=0.0015)
+                        add_door_local_box(bm_door_leaf, stile_w, door_w - stile_w, v_in, v_out, door_h - rail_h, door_h - 0.004, bv=0.0015)
+                        # 中间精致分格细线条（上下双框极简法式轻奢比例）
+                        add_door_local_box(bm_door_leaf, stile_w, door_w - stile_w, v_in, face_s * (ht + relief * 0.85), 0.72, 0.765, bv=0.0015)
+
+                        # 5C. 双面竖向拉丝金属嵌条（高定极简木门点睛细节，距执手侧 145mm 贯通上下）
+                        inlay_u = door_w - 0.148
+                        add_door_local_box(bm_door_inlay, inlay_u - 0.0045, inlay_u + 0.0045, face_s * (ht + 0.0005), face_s * (ht + 0.0038), 0.06, door_h - 0.06, bv=0.001)
+                        # 铰链侧对称细金属饰条
+                        inlay_u2 = 0.115
+                        add_door_local_box(bm_door_inlay, inlay_u2 - 0.003, inlay_u2 + 0.003, face_s * (ht + 0.0005), face_s * (ht + 0.0032), 0.06, door_h - 0.06, bv=0.001)
+
+                        # 5D. 双面分体圆座 3D 静音磁吸执手 + 下部独立反锁圆座（彻底告别空白门面与方块把手！）
+                        hu = door_w - 0.068
+                        hz = 1.02
+                        # 圆形大装饰盖座 (Ø52mm × 9mm)
+                        add_door_local_cyl(bm_brass, hu, face_s * (ht + 0.0045), hz, 0.026, 0.025, 0.009, axis="V", segs=22)
+                        # 执手颈轴 (Ø18mm × 34mm)
+                        add_door_local_cyl(bm_brass, hu, face_s * (ht + 0.024), hz, 0.009, 0.0085, 0.036, axis="V", segs=16)
+                        # 人体工学微倒角横握执手杆（朝铰链方向 -u 延伸 128mm）
+                        add_door_local_box(
+                            bm_brass,
+                            hu - 0.122,
+                            hu + 0.012,
+                            face_s * (ht + 0.038),
+                            face_s * (ht + 0.052),
+                            hz - 0.010,
+                            hz + 0.010,
+                            bv=0.0035,
+                        )
+                        # 独立分体锁芯 / 卫生间反锁圆座 (Ø46mm, h=0.925m) + 旋钮拨片
+                        add_door_local_cyl(bm_brass, hu, face_s * (ht + 0.0045), 0.925, 0.023, 0.022, 0.009, axis="V", segs=20)
+                        add_door_local_box(
+                            bm_brass,
+                            hu - 0.014,
+                            hu + 0.014,
+                            face_s * (ht + 0.008),
+                            face_s * (ht + 0.020),
+                            0.921,
+                            0.929,
+                            bv=0.0015,
+                        )
+
+                    # 5E. 门边静音磁吸锁舌钢片（位于门扇前端立边 u=door_w）
+                    add_door_local_box(bm_brass, door_w - 0.002, door_w + 0.003, -0.011, +0.011, 0.90, 1.10, bv=0.001)
+                    add_door_local_box(bm_brass, door_w + 0.001, door_w + 0.014, -0.006, +0.006, 1.005, 1.032, bv=0.002)
+
+                    # 5F. 3 组重型静音合页柱（h=0.28 / 1.06 / 1.82m）
+                    for hz_hinge in (0.28, 1.06, 1.82):
+                        if hz_hinge < door_h - 0.10:
+                            add_door_local_cyl(bm_brass, -0.003, 0.0, hz_hinge, 0.0075, 0.0075, 0.096, axis="Z", segs=14)
+
+                    # 5G. 门后地面磁吸门吸底座（精准位于门扇背面 28mm 处，绝不穿模门底）
+                    stop_v = -(ht + 0.028) if tag == "ajar_south" else +(ht + 0.028)
+                    add_door_local_cyl(bm_brass, door_w - 0.075, stop_v, 0.022, 0.019, 0.014, 0.044, axis="Z", segs=16)
+
+    # 厨卫精装微倒角门槛石（过门石：厨房移门下方、客卫门口、主卫门口）
+    for tx1, tz1, tx2, tz2, th in (
+        (0.56, 1.835, 2.16, 1.945, 0.010),
+        (6.49, 4.265, 7.25, 4.375, 0.012),
+        (7.745, 6.62, 7.855, 7.44, 0.012),
+    ):
+        tp1, tp2 = bp_to_bl(tx1, tz2, 0.0), bp_to_bl(tx2, tz1, th)
+        add_box_mesh(bm_thresholds, tp1.x, tp1.y, 0.0, tp2.x, tp2.y, th, bevel_width=0.0025)
+
+    # 全屋 86 型极简无框墙壁开关面板与主卧床头双控插座（精确落位各大门口 1.28m / 床头 0.62m 高度）
+    if is_full:
+        def add_wall_switch(axis, fixed_coord, s_center, h_center, normal_sign, gangs=2):
+            plate_w = 0.086 * gangs
+            plate_h = 0.086
+            plate_d = 0.009
+            for gi in range(gangs):
+                gc = s_center - plate_w * 0.5 + (gi + 0.5) * 0.086
+                if axis == "X":  # 垂直于 X（贴于东西墙）
+                    p1 = bp_to_bl(fixed_coord, gc + 0.042, h_center - plate_h * 0.5)
+                    p2 = bp_to_bl(fixed_coord + normal_sign * plate_d, gc - 0.042, h_center + plate_h * 0.5)
+                    add_box_mesh(bm_switches, p1.x, p1.y, h_center - plate_h * 0.5, p2.x, p2.y, h_center + plate_h * 0.5, bevel_width=0.002)
+                    r1 = bp_to_bl(fixed_coord + normal_sign * (plate_d - 0.001), gc + 0.032, h_center - 0.030)
+                    r2 = bp_to_bl(fixed_coord + normal_sign * (plate_d + 0.004), gc - 0.032, h_center + 0.030)
+                    add_box_mesh(bm_switch_trim, r1.x, r1.y, h_center - 0.030, r2.x, r2.y, h_center + 0.030, bevel_width=0.0015)
+                else:  # 垂直于 Z（贴于南北墙）
+                    p1 = bp_to_bl(gc - 0.042, fixed_coord + normal_sign * plate_d, h_center - plate_h * 0.5)
+                    p2 = bp_to_bl(gc + 0.042, fixed_coord, h_center + plate_h * 0.5)
+                    add_box_mesh(bm_switches, p1.x, p1.y, h_center - plate_h * 0.5, p2.x, p2.y, h_center + plate_h * 0.5, bevel_width=0.002)
+                    r1 = bp_to_bl(gc - 0.032, fixed_coord + normal_sign * (plate_d + 0.004), h_center - 0.030)
+                    r2 = bp_to_bl(gc + 0.032, fixed_coord + normal_sign * (plate_d - 0.001), h_center + 0.030)
+                    add_box_mesh(bm_switch_trim, r1.x, r1.y, h_center - 0.030, r2.x, r2.y, h_center + 0.030, bevel_width=0.0015)
+
+        add_wall_switch("X", 0.0, 3.16, 1.28, +1, gangs=2)      # 入户门玄关总控开关
+        add_wall_switch("Z", 5.43, 4.46, 1.28, +1, gangs=2)     # 客厅北墙次卧1门旁双开
+        add_wall_switch("X", 6.76, 6.84, 1.28, +1, gangs=2)     # 主卧入门西墙主灯双控
+        add_wall_switch("X", 10.13, 8.48, 0.62, -1, gangs=2)    # 主卧北侧床头柜开关插座
+        add_wall_switch("X", 10.13, 10.76, 0.62, -1, gangs=2)   # 主卧南侧床头柜开关插座
+        add_wall_switch("Z", 5.33, 5.77, 1.28, -1, gangs=1)     # 次卧1室内门口单开
+        add_wall_switch("Z", 5.33, 7.72, 1.28, -1, gangs=1)     # 次卧2室内门口单开
 
     # 厨房东外墙室外立面（面对次卧1北窗采光天井，避免透过次卧1北窗看到单面厨房内墙背面的橱柜）
     if is_full:
@@ -638,7 +843,7 @@ def build_walls_and_details(wall_height: float, is_full: bool, mats, arch_col):
         kp2 = bp_to_bl(3.12, 0.0, wall_height)
         add_box_mesh(bm_baseboard, kp1.x, kp1.y, 0.0, kp2.x, kp2.y, wall_height)
 
-    for b in (bm_baseboard, bm_win_sill, bm_door_frame, bm_door_leaf, bm_entry_door):
+    for b in (bm_baseboard, bm_win_sill, bm_door_frame, bm_door_leaf, bm_entry_door, bm_thresholds):
         apply_meter_box_uv(b, tile_scale=1.2)
 
     finalize_bmesh_object("Wall", bm_wall, mats["wall"], arch_col)
@@ -650,8 +855,13 @@ def build_walls_and_details(wall_height: float, is_full: bool, mats, arch_col):
     finalize_bmesh_object("WindowGlass", bm_win_glass, mats["glass"], arch_col)
     finalize_bmesh_object("DoorFrames", bm_door_frame, mats["door_frame"], arch_col)
     finalize_bmesh_object("DoorLeaves", bm_door_leaf, mats["door_leaf"], arch_col)
+    finalize_bmesh_object("DoorMetalInlay", bm_door_inlay, mats["bronze"], arch_col)
     finalize_bmesh_object("EntryDoor", bm_entry_door, mats["entry_door"], arch_col)
-    finalize_bmesh_object("DoorHardware", bm_brass, mats["brass"], arch_col)
+    finalize_bmesh_object("EntrySmartLock", bm_entry_lock, mats["dark"], arch_col, smooth=True)
+    finalize_bmesh_object("DoorHardware", bm_brass, mats["brass"], arch_col, smooth=True)
+    finalize_bmesh_object("DoorThresholds", bm_thresholds, mats["stone"], arch_col)
+    finalize_bmesh_object("WallSwitches", bm_switches, mats["baseboard"], arch_col)
+    finalize_bmesh_object("WallSwitchRockers", bm_switch_trim, mats["stone"], arch_col)
 
 
 def build_ceiling_lighting(mats, arch_col):
@@ -704,9 +914,22 @@ def build_ceiling_lighting(mats, arch_col):
         q1, q2 = bp_to_bl(cx0, 11.40, 2.76), bp_to_bl(cx1, 11.28, 2.90)
         add_box_mesh(bm_cove, q1.x, q1.y, 2.76, q2.x, q2.y, 2.90, bevel_width=0.004)
 
+    # 中央空调加长极简黑线性出风口（客厅北吊顶侧出风 + 主卧北吊顶侧出风，含黑铝外框与5道内嵌百叶导风片）
+    bm_ac = bmesh.new()
+    for ax0, ax1, az_face in ((3.18, 5.12, 5.66), (7.96, 9.64, 7.90)):
+        # 黑色内凹外框与背腔
+        af1, af2 = bp_to_bl(ax0, az_face + 0.008, 2.788), bp_to_bl(ax1, az_face - 0.014, 2.874)
+        add_box_mesh(bm_ac, af1.x, af1.y, 2.788, af2.x, af2.y, 2.874, bevel_width=0.002)
+        # 5 道极简细黑横向导风百叶条（微微凸出于出风槽形成层次高光）
+        for li in range(5):
+            lh = 2.798 + li * 0.0165
+            lf1, lf2 = bp_to_bl(ax0 + 0.014, az_face + 0.011, lh), bp_to_bl(ax1 - 0.014, az_face + 0.004, lh + 0.0045)
+            add_box_mesh(bm_ac, lf1.x, lf1.y, lh, lf2.x, lf2.y, lh + 0.0045)
+
     finalize_bmesh_object("CeilingCoves", bm_cove, mats["baseboard"], arch_col)
     finalize_bmesh_object("CoveLEDs", bm_led, mats["led_warm"], arch_col)
     finalize_bmesh_object("DownlightBezels", bm_bezel, mats["dark"], arch_col, smooth=True)
+    finalize_bmesh_object("AcVents", bm_ac, mats["dark"], arch_col)
     bm_brass.free()
 
 
@@ -1979,7 +2202,7 @@ def bake_apartment_cycles_maps():
         "TvFeatureSlats", "MasterHeadboardSlats",
         "CurtainLivingDrapes", "CurtainMasterDrapes",
         "RugLiving", "RugMaster",
-        "Baseboards", "CeilingCoves", "DoorFrames", "DoorLeaves",
+        "Baseboards", "CeilingCoves", "DoorFrames", "DoorLeaves", "EntryDoor",
     ]
     prop_objs = [bpy.data.objects[n] for n in prop_names if n in bpy.data.objects]
     prop_saved = {}
